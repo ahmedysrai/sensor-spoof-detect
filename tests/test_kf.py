@@ -387,3 +387,28 @@ def test_hard_iron_states_learn_a_two_microtesla_offset():
 def test_hard_iron_states_need_the_field_strength(rng):
     with pytest.raises(ValueError, match="field_ut"):
         _mag_run(rng, (0.0, 0.0), hard_iron_std_ut=2.0)
+
+
+def test_held_hard_iron_offset_stops_moving_at_the_hold_time():
+    offset = (2.0, -1.0)
+    xs, nis_vals, _ = _mag_run(
+        np.random.default_rng(3),
+        offset,
+        hard_iron_std_ut=2.0,
+        field_ut=FIELD_UT,
+        hard_iron_hold_s=10.0,
+    )
+    k = 100  # first held step
+    assert np.all(np.diff(xs[k - 50 : k, -2:], axis=0) != 0.0)
+    held = np.broadcast_to(xs[k - 1, -2:], (len(xs) - k, 2))
+    np.testing.assert_array_equal(xs[k:, -2:], held)
+    # held after 10 s the left offset is still 1.7 uT off. Its covariance
+    # stays in S, which keeps the mean NIS on this run at 3.5; dropping it
+    # at the hold (treating the offset as known) gives 5.0
+    assert np.abs(xs[k - 1, -2:] - offset).max() > 1.0
+    assert np.mean(nis_vals[k:]) < 4.5
+
+
+def test_hard_iron_hold_needs_the_offset_states(rng):
+    with pytest.raises(ValueError, match="hard-iron offset states"):
+        _mag_run(rng, (0.0, 0.0), hard_iron_hold_s=30.0)

@@ -23,12 +23,20 @@ def cv_model(dt_s, accel_std_mps2):
     return F, Q
 
 
-def _update(x, P, nu, H, R):
-    """Kalman update for innovation nu; returns x, P and the NIS of nu."""
+def _update(x, P, nu, H, R, held=None):
+    """Kalman update for innovation nu; returns x, P and the NIS of nu.
+
+    `held` (index or slice) names states that the update must not move:
+    their gain rows are zeroed, which is the Schmidt-Kalman (consider)
+    update. Their uncertainty stays in P and so in S.
+    """
     S = H @ P @ H.T + R
     K = np.linalg.solve(S, H @ P).T  # P H^T S^-1, S symmetric
+    if held is not None:
+        K[held] = 0.0
     x = x + K @ nu
-    # Joseph form keeps P symmetric and positive definite
+    # Joseph form keeps P symmetric and positive definite, and is the right
+    # covariance for any gain, including one with held rows
     A = np.eye(len(x)) - K @ H
     P = A @ P @ A.T + K @ R @ K.T
     return x, P, nis(nu, S)
@@ -232,6 +240,7 @@ def run_gnss_odo_gyro_filter(
     mag_std_rad=None,
     hard_iron_std_ut=None,
     field_ut=None,
+    hard_iron_hold_s=None,
 ):
     """GNSS, wheel speed and gyro yaw rate in a unicycle EKF.
 
@@ -272,6 +281,15 @@ def run_gnss_odo_gyro_filter(
     mag_heading_model with the horizontal field `field_ut`. The offset is
     only told apart from a heading error by turning: on a straight run a
     forward offset and a turned heading read the same.
+
+    With `hard_iron_hold_s` set too, the offset estimate stops moving at
+    that time (seconds from the first sample) and is held for the rest of
+    the run. Its covariance, and its correlation with the other states,
+    stays in P and keeps propagating (a Schmidt-Kalman or consider
+    update), so S still allows for the error of the held offset. A free
+    offset state can be pulled by a slow sideways drag (NOTES.md,
+    2026-11-26); a held one cannot, but it also cannot follow an offset
+    that really changes later.
     """
     n = len(fixes_m)
     k0 = n_init - 1
@@ -302,6 +320,9 @@ def run_gnss_odo_gyro_filter(
         x = np.r_[x, 0.0, 0.0]
         P = np.pad(P, (0, 2))
         P[-2, -2] = P[-1, -1] = hard_iron_std_ut**2
+    if hard_iron_hold_s is not None and not hard_iron:
+        raise ValueError("hard_iron_hold_s needs the hard-iron offset states")
+    k_hold = n if hard_iron_hold_s is None else round(hard_iron_hold_s / dt_s)
 
     m = len(x)
     r = [gnss_std_m**2, gnss_std_m**2, speed_std_mps**2]
@@ -342,6 +363,7 @@ def run_gnss_odo_gyro_filter(
         T[:2, :2] = [[c, sn], [-sn, c]]
         S_track = T @ (H @ P @ H.T + R) @ T.T
         nu_track[k] = T @ nu / np.sqrt(np.diag(S_track))
-        x, P, nis_vals[k] = _update(x, P, nu, H, R)
+        held = slice(m - 2, m) if k >= k_hold else None
+        x, P, nis_vals[k] = _update(x, P, nu, H, R, held)
         xs[k] = x
     return xs, nis_vals, nu_track
