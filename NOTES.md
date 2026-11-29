@@ -499,3 +499,66 @@ been learned. Next thing to try: freeze the offset (stop updating those
 states, or give them a floor that tightens with time) once it has
 settled, and see whether that recovers the calibrated-magnetometer
 numbers, and what it costs if the offset does change later.
+
+## 2026-11-29
+
+Holding the hard-iron offset once learned (hard_iron_hold_s in
+run_gnss_odo_gyro_filter, experiments/hard_iron_hold.py, 100 seeds,
+about 16 min). From the hold time the two offset states get no gain, but
+their covariance stays in P (a Schmidt-Kalman update). 2 uT forward
+offset, 2 uT prior, attack from 60 s. For the clean rows, "found" is the
+fraction of seeds with any alarm after 60 s, i.e. what an attack scores
+by chance; I added that column after the first try showed how many
+clean alarms the hold gives.
+
+```
+case                   rate m/s    FA/h hdg FA/h  found  delay s      fwd err uT
+free                       none     0.5      0.1   0.07            -0.00 +- 0.02
+free                       0.02                    0.25    337.1   -0.16 +- 0.12
+free                       0.05                    0.74     58.7   -0.41 +- 0.30
+free                       0.10                    0.99     18.0   -0.81 +- 0.61
+hold 60 s                  none    36.7     36.2   0.55            +0.03 +- 0.17
+hold 60 s                  0.02                    0.69    156.9   +0.03 +- 0.17
+hold 60 s                  0.05                    0.97     40.7   +0.03 +- 0.17
+hold 60 s                  0.10                    1.00     16.3   +0.03 +- 0.17
+hold 120 s                 none     5.4      4.9   0.15            -0.00 +- 0.11
+hold 120 s                 0.02                    0.43    298.9   -0.07 +- 0.20
+hold 120 s                 0.05                    0.82     64.2   -0.17 +- 0.42
+hold 120 s                 0.10                    0.99     18.0   -0.33 +- 0.82
+free, step 1 uT            none   342.2     12.9   0.98            -0.75 +- 0.51
+hold 60 s, step 1 uT       none   359.6    223.7   1.00            -0.97 +- 0.17
+```
+
+The free rows reproduce 11-26 and 11-28. Holding at 60 s does stop the
+drag from pulling the offset (the end error is the same with and without
+an attack), and 0.05 m/s is found on 0.97 of runs instead of 0.74. But
+the clean runs now alarm 36.7 times an hour, nearly all on the heading
+column, and 0.55 of clean seeds alarm after 60 s, so most of the 0.69 at
+0.02 m/s is chance. Holding at 120 s is in between: 5.4/h, chance 0.15,
+and only a small gain (0.43 / 0.82 / 0.99), since the drag has a minute
+to pull the offset before the hold.
+
+Why the false alarms: at 60 s the held forward offset is still off by
+0.17 uT sd. That error is constant, so the heading innovation it causes
+leans the same way for as long as the vehicle keeps a heading. The
+consider covariance puts the right variance into S, and the mean NIS
+stays near 4 (unit test), but the CUSUM adds up the lean over time, which
+is what it is built to do. Scratch check, 20 clean seeds held at 60 s:
+11 have no heading alarm, and seed 19 (forward error 0.42 uT, the largest)
+has 20 of the 35.
+
+The step rows are the cost I expected to find for the hold: the real
+offset goes from 2 to 3 uT at 300 s. The free filter cannot follow it
+either. Its offset covariance has shrunk to nothing by then (no process
+noise on the offset), it learns about a quarter of the step, and it
+alarms 342 times an hour, almost all off the heading column. Holding moves
+the alarms onto the heading column (224 of 360 an hour). Either way a
+change in the magnetometer offset shows up as a stream of alarms,
+which is arguably right, but the alarm does not say whether the fault is
+a magnet or a spoofer.
+
+So the hold is a trade, not a fix, and the default stays free. Neither
+version gets near the calibrated magnetometer's 0.97 / 1.00 / 1.00 at
+0.7/h. Left open: a heading-column CUSUM drift raised to cover the held
+error, and a small random walk on the offset so it can follow a real
+change.

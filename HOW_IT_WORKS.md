@@ -161,6 +161,7 @@ python experiments/gyro_offset.py       # about 12 min
 python experiments/magnetometer.py      # about 10 min
 python experiments/hard_iron.py         # about 14 min
 python experiments/hard_iron_prior.py   # about 18 min
+python experiments/hard_iron_hold.py    # about 16 min
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -226,14 +227,29 @@ the attack have already taught the filter the offset, so the prior only
 matters in the first half minute. A 0.5 uT prior on a 2 uT offset also
 learns it in time, at 0.7 false alarms an hour.
 
+Holding the offset estimate once learned (`hard_iron_hold.py`,
+`hard_iron_hold_s`): from the hold time the offset states get no gain
+but keep their covariance (a Schmidt-Kalman update). Held at 60 s, the
+drag no longer moves the offset and 0.02, 0.05 and 0.1 m/s are found on
+0.69, 0.97 and 1.00 of runs. But the held offset is still off by 0.17 uT
+sd, a constant error that leans the heading innovation one way, and the
+CUSUM adds it up: clean runs alarm 36.7 times an hour on the heading
+column, and 0.55 of clean runs alarm after 60 s, which is most of the
+0.69. Held at 120 s it is 5.4/h and 0.43, 0.82 and 0.99. When the real
+offset steps by 1 uT at 300 s, both the held and the free filter alarm
+over 300 times an hour, since the free states have stopped learning by
+then too. I kept the free states as the default.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
   of heading change in 10 minutes on the seeds checked). A vehicle that
   drives straight would leave the offset and a heading error
-  indistinguishable. A tighter prior does not change the cost under a
-  drag; freezing the offset once it has settled is the next thing to
-  try.
+  indistinguishable. Neither a tighter prior nor holding the learned
+  offset gets back to the calibrated magnetometer's numbers. Not tried:
+  a larger CUSUM drift on the heading column to cover the held offset's
+  error, and a small random walk on the offset so it can follow a real
+  change.
 - The gyro offset walk sets how much a drag can hide in the offset, and
   my value is a guess. A temperature input would let it be much smaller.
 - The false alarm rates rest on 6.4 h of clean runs for the CUSUM
