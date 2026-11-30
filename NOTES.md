@@ -562,3 +562,65 @@ version gets near the calibrated magnetometer's 0.97 / 1.00 / 1.00 at
 0.7/h. Left open: a heading-column CUSUM drift raised to cover the held
 error, and a small random walk on the offset so it can follow a real
 change.
+
+## 2026-11-30
+
+First learned detector (spoofdet/learned.py,
+experiments/learned_vs_cusum.py, about 4 min on 4 cores). Features: the
+mean and mean square of each of the four track-frame innovation columns
+over the last 30 s (300 steps). Logistic regression, IRLS, L2 penalty
+1e-3. Same filter as the free hard-iron case of 11-26, since that is
+where the CUSUM is weakest. Trained on seeds 1000-1099: clean runs, and
+left sideways drags at 0.05 and 0.1 m/s labelled as attack from 30 s
+after onset (one window), every 10th step. Threshold: the lowest on a
+0.05 grid whose alarm rate on 100 clean calibration seeds (2000-2099) is
+no higher than the CUSUM's on the same seeds (0.79/h). Tested on seeds
+0-99 with three attacks it never saw.
+
+```
+weights on window means:   along +0.55  across +0.35  speed +0.01  heading +0.07
+weights on mean squares:   along +0.03  across +2.38  speed -0.00  heading +0.10
+intercept +1.09, threshold 2.30
+calibration budget 0.79 alarms/h (CUSUM on clean seeds)
+
+attack                          CUSUM                  learned
+                 FA/h  found  delay s     FA/h  found  delay s
+none              0.5   0.07               0.1   0.01
+left 0.02 m/s           0.25    337.1            0.17    378.4
+left 0.05 m/s           0.74     58.7            0.50    108.8
+left 0.1 m/s            0.99     18.0            0.96     31.5
+right 0.05 m/s          0.72     57.8            0.39    355.2
+along 0.1 m/s           1.00     13.8            1.00     21.2
+jump 5 m                1.00      0.3            0.99      1.0
+```
+
+The CUSUM rows repeat hard_iron.py. The learned model is worse on every
+attack, including the two it was trained on, and slower on all of them.
+On test seeds it also came out quieter than the CUSUM (0.1/h against
+0.5/h), though both were set to the same budget on the calibration
+seeds. That is 8 alarms against 2 in 16.5 h, too few to say the rates
+differ, but it leans the comparison slightly against the model.
+
+Why it loses, as far as I can tell: the fit is to the bulk of the two
+classes, and the alarm threshold sits in the far tail of the clean
+scores. The clean median logit is 0.25, its 99.9th percentile 2.1;
+only 0.14 of the attack training windows score above 2.5 (scratch run,
+first threshold grid of 0.25). Most of the attack windows a 0.05 m/s
+drag produces look like clean ones, so the regression spends its
+weights on separating the easy windows, and nothing in the loss asks
+for a low clean tail. The weight lands on the across mean square rather
+than the across mean, which also makes it nearly blind to direction:
+the right-side drag, never seen in training, is found on 0.39 of runs
+against 0.50 for the left one, after 355 s instead of 109 s. A 30 s
+window also caps how fast it can react, which shows in the 21 s and 31 s
+delays where the CUSUM takes 14 s and 18 s.
+
+The first threshold grid (steps of 0.25) jumped from 1.03/h at 2.25 to
+0.36/h at 2.5 and gave a stricter threshold than the budget needed; the
+table above is with the 0.05 grid.
+
+Next for the learned detector: train toward the operating point instead
+of the bulk (weight the clean tail, or fit on clean data only and score
+by likelihood, a Gaussian on the window features), give it the signed
+across and heading means only so it cannot fold left and right together,
+and try the CUSUM statistics themselves as features.

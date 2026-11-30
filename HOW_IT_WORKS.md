@@ -162,6 +162,7 @@ python experiments/magnetometer.py      # about 10 min
 python experiments/hard_iron.py         # about 14 min
 python experiments/hard_iron_prior.py   # about 18 min
 python experiments/hard_iron_hold.py    # about 16 min
+python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -240,6 +241,20 @@ offset steps by 1 uT at 300 s, both the held and the free filter alarm
 over 300 times an hour, since the free states have stopped learning by
 then too. I kept the free states as the default.
 
+A first learned detector against the CUSUM on the free hard-iron filter
+(`learned_vs_cusum.py`, `spoofdet.learned`): a logistic regression on
+the 30 s window mean and mean square of the four innovation columns,
+trained on clean runs and left sideways drags at 0.05 and 0.1 m/s, its
+threshold set on separate clean seeds to the CUSUM's alarm rate. It is
+worse on every attack, the trained ones included: 0.02, 0.05 and 0.1 m/s
+are found on 0.17, 0.50 and 0.96 of runs (CUSUM 0.25, 0.74, 0.99), the
+same drag to the right on 0.39 (CUSUM 0.72), and a 0.1 m/s drag along
+the track and a 5 m jump on all or nearly all runs but a few seconds
+later than the CUSUM. The regression fits the bulk of the two classes,
+while the alarm threshold sits in the far tail of the clean scores, and
+it put most of its weight on the across-track mean square, which cannot
+tell left from right.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -257,7 +272,10 @@ then too. I kept the free states as the default.
   so they show the order of magnitude, not the exact rate.
 - Not tried yet: an attacker who ramps the rate up slowly, and an attack
   that starts long after the offset has settled.
+- The learned detector so far is one logistic regression on one
+  window length. Not tried yet: fitting toward the clean tail (or on
+  clean data only, scored by likelihood), signed features only, and
+  the CUSUM statistics as features. It has only seen drags to the left.
 - Still to come from the scope: cited u-blox M8 GNSS noise in place of
-  the assumed 1.5 m, wheel slip, the learned detector on innovation
-  sequences and LiDAR. The `spoofdet` command (README) runs the
+  the assumed 1.5 m, wheel slip and LiDAR. The `spoofdet` command (README) runs the
   filter on a CSV log, but needs every sensor on one fixed rate.

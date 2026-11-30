@@ -48,7 +48,11 @@ estimate once it has been learned stops the drag pulling it, but the
 small error left in the held offset makes the heading innovation lean
 too: held at 60 s, 0.05 m/s is found on 97 % of runs, while clean runs
 alarm 37 times an hour. Raising the magnetometer's noise figure instead
-still leaves 769 false alarms an hour. HOW_IT_WORKS.md explains
+still leaves 769 false alarms an hour. A first learned detector, a
+logistic regression on 30 s windows of the innovations trained on
+sideways drags, does worse than the CUSUM at the same false alarm rate
+on every attack tried, including the ones it was trained on (0.05 m/s
+found on 50 % of runs against 74 %). HOW_IT_WORKS.md explains
 the filters, the detectors and where the simulation flatters them;
 NOTES.md has the dated numbers.
 
@@ -66,6 +70,7 @@ python experiments/magnetometer.py      # about 10 min
 python experiments/hard_iron.py         # about 14 min
 python experiments/hard_iron_prior.py   # about 18 min
 python experiments/hard_iron_hold.py    # about 16 min
+python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
 ```
 
 ## Check a log
