@@ -11,6 +11,12 @@ partly absorbs shows in both the across and the heading column).
 
 It only knows the attacks it was trained on. That is the point of
 comparing it with the CUSUM, which assumes nothing about the attack.
+
+The second model, fit_clean_gaussian, needs no attack data at all: it
+fits a Gaussian to the features of clean runs and scores a window by its
+squared Mahalanobis distance from them. Its threshold is set in the same
+far tail of the clean scores that the alarm budget lives in, so the fit
+and the operating point are about the same data.
 """
 
 from dataclasses import dataclass
@@ -85,6 +91,45 @@ def fit_logistic(X, y, l2=1e-3, n_iter=50):
         if np.max(np.abs(step)) < 1e-8:
             break
     return Logistic(mean, scale, theta[:-1], float(theta[-1]))
+
+
+@dataclass
+class CleanGaussian:
+    """Gaussian fitted to clean feature rows."""
+
+    mean: np.ndarray
+    chol: np.ndarray  # lower Cholesky factor of the covariance
+
+    def score(self, X):
+        """Squared Mahalanobis distance of each row of X; NaN rows give NaN.
+
+        For rows drawn from the fitted Gaussian this is chi-square with
+        d degrees of freedom, d the number of features.
+        """
+        X = np.asarray(X, dtype=float)
+        ok = np.isfinite(X).all(axis=1)
+        out = np.full(len(X), np.nan)
+        if ok.any():
+            r = np.linalg.solve(self.chol, (X[ok] - self.mean).T)
+            out[ok] = np.sum(r**2, axis=0)
+        return out
+
+
+def fit_clean_gaussian(X):
+    """Fit mean and covariance to the finite rows of X, (n, d).
+
+    Window rows overlap, so neighbouring rows are strongly correlated and
+    n overstates how much data there is; with a few thousand independent
+    windows behind it the covariance is still well determined for d of 4
+    to 8.
+    """
+    X = np.asarray(X, dtype=float)
+    X = X[np.isfinite(X).all(axis=1)]
+    if len(X) <= X.shape[1]:
+        raise ValueError(f"need more than {X.shape[1]} finite rows, got {len(X)}")
+    mean = X.mean(axis=0)
+    cov = np.cov(X, rowvar=False).reshape(X.shape[1], X.shape[1])
+    return CleanGaussian(mean, np.linalg.cholesky(cov))
 
 
 def alarm_onsets(score, threshold):
