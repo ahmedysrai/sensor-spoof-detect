@@ -624,3 +624,64 @@ of the bulk (weight the clean tail, or fit on clean data only and score
 by likelihood, a Gaussian on the window features), give it the signed
 across and heading means only so it cannot fold left and right together,
 and try the CUSUM statistics themselves as features.
+
+## 2026-12-01
+
+Clean-only Gaussian on the window features (fit_clean_gaussian in
+spoofdet/learned.py, experiments/clean_gaussian.py, about 4.5 min on 4
+cores). Yesterday's guess was that the logistic model lost because it
+fits the bulk of the classes while the threshold lives in the clean
+tail. This model is fitted to clean windows only (training seeds
+1000-1099, from 35 s on, every 10th step) and scores a window by its
+squared Mahalanobis distance, so it never sees an attack and the signed
+means keep left and right apart. Same filter, seeds, budget and
+threshold rule as learned_vs_cusum.py; the CUSUM and logistic columns
+reproduce yesterday's table exactly.
+
+```
+calibration budget 0.79 alarms/h (CUSUM on clean seeds)
+logistic     threshold 2.30
+G means 30s  threshold 25.60
+G m+sq 30s   threshold 33.80
+G means 60s  threshold 23.40
+
+                         CUSUM       logistic    G means 30s     G m+sq 30s    G means 60s
+attack            found  delay   found  delay   found  delay   found  delay   found  delay
+none (FA, fnd)     0.5/h  0.07    0.1/h  0.01    0.9/h  0.02    1.0/h  0.03    1.8/h  0.12
+left 0.02 m/s      0.25  337.1    0.17  378.4    0.52  148.3    0.46  133.1    0.70   68.7
+left 0.05 m/s      0.74   58.7    0.50  108.8    0.98   31.7    0.95   33.8    0.99   36.6
+left 0.1 m/s       0.99   18.0    0.96   31.5    1.00   19.9    1.00   20.2    1.00   23.4
+right 0.05 m/s     0.72   57.8    0.39  355.2    0.99   31.9    0.99   33.7    0.99   38.6
+along 0.1 m/s      1.00   13.8    1.00   21.2    1.00   17.6    1.00   17.7    1.00   20.4
+jump 5 m           1.00    0.3    0.99    1.0    1.00    2.7    1.00    1.2    1.00    4.9
+```
+
+The Gaussian on the 30 s window means is the first detector that beats
+the CUSUM on the slow drags with the hard-iron states in the filter:
+0.05 m/s found on 0.98 of runs after a median 32 s (CUSUM 0.74, 59 s),
+0.02 m/s on 0.52 (0.25), and the right-hand drag as well as the left
+(0.99 against 0.72). It is slower on the fast attacks, 2.7 s for the
+5 m jump against 0.3 s, since one jump step moves a 30 s mean by only
+1/300 of its size; the CUSUM is still the better detector there. Its
+test false alarm rate is 0.9/h against the CUSUM's 0.5/h (15 alarms
+against 8 in 16.5 h); both were set to 0.79/h on the calibration seeds,
+so I read the two as the same budget, but the margin over the CUSUM is
+not as large as the found column alone suggests.
+
+Why it beats the CUSUM, as far as I can tell: the CUSUM drift of 0.5 sd
+throws away any lean smaller than half a standard deviation per step,
+and a slow drag that the offset states half absorb leans by less than
+that. A 30 s mean has no such floor; its cost is the window delay. I
+have not checked this against the per-column leans.
+
+Adding the mean squares changes little (0.95 at 0.05 m/s, faster on the
+jump). The 60 s window finds more of the 0.02 m/s drags (0.70 after
+69 s) but came out at 1.8 alarms/h on the test seeds against 0.79 on
+the calibration seeds, so its threshold is not pinned down by 100 clean
+calibration runs; probably because a 60 s window gives half as many
+independent windows in the tail. Its found column is not comparable
+until that is fixed.
+
+Next: run the 30 s Gaussian and the CUSUM side by side (alarm on
+either, budget split between them), since each wins where the other
+loses, and calibrate the 60 s window on more clean seeds.

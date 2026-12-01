@@ -163,6 +163,7 @@ python experiments/hard_iron.py         # about 14 min
 python experiments/hard_iron_prior.py   # about 18 min
 python experiments/hard_iron_hold.py    # about 16 min
 python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
+python experiments/clean_gaussian.py    # about 4.5 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -255,6 +256,25 @@ while the alarm threshold sits in the far tail of the clean scores, and
 it put most of its weight on the across-track mean square, which cannot
 tell left from right.
 
+A Gaussian fitted to the window features of clean runs only
+(`clean_gaussian.py`, `fit_clean_gaussian`) scores each 30 s window by
+its squared Mahalanobis distance $d^2 = (f - \mu)^\top \Sigma^{-1} (f - \mu)$
+from the clean mean $\mu$ and covariance $\Sigma$ of the four window
+means, with the threshold set the same way. It never sees an attack, and
+because the means are signed it treats a lean to the left and to the
+right alike. On the slow drags it beats the CUSUM: 0.02, 0.05 and
+0.1 m/s are found on 0.52, 0.98 and 1.00 of runs after a median 148, 32
+and 20 s (CUSUM 0.25, 0.74, 0.99 after 337, 59 and 18 s), and the drag
+to the right on 0.99. My reading is that the CUSUM's 0.5 sd drift
+discards leans smaller than that, which is exactly what a drag half
+absorbed by the offset states leaves, while a 30 s mean has no floor and
+pays with the window delay instead: the 5 m jump takes 2.7 s against the
+CUSUM's 0.3 s. On the test seeds it alarmed 0.9 times an hour against
+the CUSUM's 0.5 (15 and 8 alarms in 16.5 h), both set to 0.79/h on the
+calibration seeds. Adding the mean squares changes little. A 60 s window
+came out at 1.8/h on the test seeds, so 100 clean calibration runs do
+not pin its threshold down yet.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -272,10 +292,14 @@ tell left from right.
   so they show the order of magnitude, not the exact rate.
 - Not tried yet: an attacker who ramps the rate up slowly, and an attack
   that starts long after the offset has settled.
-- The learned detector so far is one logistic regression on one
-  window length. Not tried yet: fitting toward the clean tail (or on
-  clean data only, scored by likelihood), signed features only, and
-  the CUSUM statistics as features. It has only seen drags to the left.
+- The clean Gaussian beats the CUSUM on slow drags and loses on sudden
+  ones; running both with the alarm budget split between them is the
+  obvious next step and has not been tried. Its threshold, like every
+  threshold here, assumes the clean runs look like the field: a real
+  vehicle that stops, reverses or slips would move the clean window
+  means, and the Gaussian would have to be refitted on its own clean
+  logs. The logistic model has only seen drags to the left and is kept
+  as the baseline that lost.
 - Still to come from the scope: cited u-blox M8 GNSS noise in place of
   the assumed 1.5 m, wheel slip and LiDAR. The `spoofdet` command (README) runs the
   filter on a CSV log, but needs every sensor on one fixed rate.
