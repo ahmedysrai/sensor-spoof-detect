@@ -56,10 +56,13 @@ found on 50 % of runs against 74 %). A Gaussian fitted to clean 30 s
 windows only, which alarms on how far a window's mean innovations are
 from the clean ones, does better than both on the slow drags: 0.05 m/s
 found on 98 % of runs after a median 32 s, to the left or the right,
-against 74 % after 59 s for the CUSUM. It is slower on a sudden 5 m
-jump (2.7 s against 0.3 s). HOW_IT_WORKS.md explains
-the filters, the detectors and where the simulation flatters them;
-NOTES.md has the dated numbers.
+against 74 % after 59 s for the CUSUM. It is slower on a sudden 5 m jump
+(2.7 s against 0.3 s). Running the two together, alarming on either with
+the alarm budget split between them, keeps most of both: 0.05 m/s found
+on 95 % of runs and the jump in 0.4 s, though clean test runs alarm 1.1
+times an hour against a budget of 0.8. HOW_IT_WORKS.md explains the
+filters, the detectors and where the simulation flatters them; NOTES.md
+has the dated numbers.
 
 ## Run it
 
@@ -77,6 +80,7 @@ python experiments/hard_iron_prior.py   # about 18 min
 python experiments/hard_iron_hold.py    # about 16 min
 python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
 python experiments/clean_gaussian.py    # about 4.5 min on 4 cores
+python experiments/either_alarm.py      # about 4 min on 4 cores
 ```
 
 ## Check a log

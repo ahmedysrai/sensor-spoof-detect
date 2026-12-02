@@ -685,3 +685,54 @@ until that is fixed.
 Next: run the 30 s Gaussian and the CUSUM side by side (alarm on
 either, budget split between them), since each wins where the other
 loses, and calibrate the 60 s window on more clean seeds.
+
+## 2026-12-02
+
+CUSUM and the 30 s clean Gaussian run together, alarm when either one
+alarms (experiments/either_alarm.py, about 4 min on 4 cores). The
+budget the CUSUM spends alone on the calibration seeds (0.79/h) is split:
+the CUSUM's threshold is raised on a 0.5 grid until its own calibration
+rate fits its share, and the Gaussian's the same way with the rest.
+
+```
+calibration budget 0.79 alarms/h (CUSUM at 10.5)
+G alone: threshold 25.6
+either, CUSUM share 0.25: CUSUM threshold 11.5, G threshold 27.5, calibration rate 0.73/h
+either, CUSUM share 0.5: CUSUM threshold 11.5, G threshold 28.7, calibration rate 0.54/h
+either, CUSUM share 0.75: CUSUM threshold 11.0, G threshold 31.1, calibration rate 0.61/h
+
+                         CUSUM          G 30s    either 0.25     either 0.5    either 0.75
+attack            found  delay   found  delay   found  delay   found  delay   found  delay
+none (FA, fnd)     0.5/h  0.07    0.9/h  0.02    1.5/h  0.04    1.1/h  0.04    1.1/h  0.05
+left 0.02 m/s      0.25  337.1    0.52  148.3    0.49  123.2    0.46  133.1    0.40  149.2
+left 0.05 m/s      0.74   58.7    0.98   31.7    0.97   32.4    0.95   32.9    0.95   33.8
+left 0.1 m/s       0.99   18.0    1.00   19.9    1.00   18.0    1.00   18.4    1.00   18.1
+right 0.05 m/s     0.72   57.8    0.99   31.9    0.98   33.2    0.98   33.4    0.98   35.1
+along 0.1 m/s      1.00   13.8    1.00   17.6    1.00   14.2    1.00   14.2    1.00   13.9
+jump 5 m           1.00    0.3    1.00    2.7    1.00    0.4    1.00    0.4    1.00    0.3
+```
+
+The pair does what I hoped on the attacks: with half the budget each,
+the 5 m jump is back to 0.4 s (Gaussian alone 2.7 s) and the slow drags
+lose little against the Gaussian alone (0.05 m/s found on 0.95 of runs
+against 0.98, right drag 0.98 against 0.99). The along-track drag is
+found at the CUSUM's speed too (14.2 s against 17.6).
+
+The false alarm side is less clean. On the calibration seeds every split
+comes in under the 0.79/h budget (0.54 to 0.73). Part of that is the
+coarse CUSUM threshold grid leaving some of its share unspent. Shares
+0.25 and 0.5 landed on the same CUSUM threshold, 11.5: 11.0 is over the
+half share and 11.5 is under the quarter, because the CUSUM's
+calibration alarms are a handful (13 in 16.5 h at 10.5) and its rate
+falls in steps. On the test seeds the pair alarms 1.1/h at the 0.5 and
+0.75 shares, against 0.9/h for the Gaussian alone and 0.5/h for the
+CUSUM alone, all set against the same 0.79/h. These are 8 to 25 alarms
+each in 16.5 h, so the gap between 0.9 and 1.1 is within what more seeds
+could move, but the calibration-to-test gap is the same direction for
+every Gaussian threshold so far.
+
+Where this leaves the comparison: the 0.5 share is the best single
+setting, nearly the Gaussian's slow-drag numbers with the CUSUM's jump
+delay, at a test rate about 40 % over the budget. Before quoting it as
+the result, the thresholds need more clean calibration seeds; that is
+the same fix the 60 s window was waiting for, so both go together.

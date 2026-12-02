@@ -164,6 +164,7 @@ python experiments/hard_iron_prior.py   # about 18 min
 python experiments/hard_iron_hold.py    # about 16 min
 python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
 python experiments/clean_gaussian.py    # about 4.5 min on 4 cores
+python experiments/either_alarm.py      # about 4 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -275,6 +276,20 @@ calibration seeds. Adding the mean squares changes little. A 60 s window
 came out at 1.8/h on the test seeds, so 100 clean calibration runs do
 not pin its threshold down yet.
 
+Running the CUSUM and this Gaussian together (`either_alarm.py`) and
+alarming when either does keeps most of what each is good at. The 0.79/h
+the CUSUM spends alone on the calibration seeds is split between them by
+raising each threshold until its own calibration rate fits its share.
+With half each (CUSUM threshold 11.5, Gaussian 28.7), 0.05 m/s is found
+on 0.95 of runs after a median 33 s and the drag to the right on 0.98,
+close to the Gaussian alone, while the 5 m jump is found in 0.4 s and
+the drag along the track in 14 s, close to the CUSUM alone. The price is
+on clean runs: 1.1 alarms an hour on the test seeds, against 0.9 for the
+Gaussian alone and 0.5 for the CUSUM. Three quarters to the CUSUM gives
+much the same; a quarter alarms 1.5 times an hour. The CUSUM's
+calibration rate moves in steps of one alarm in 16.5 h, so its threshold
+grid is coarse at these shares.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -293,8 +308,10 @@ not pin its threshold down yet.
 - Not tried yet: an attacker who ramps the rate up slowly, and an attack
   that starts long after the offset has settled.
 - The clean Gaussian beats the CUSUM on slow drags and loses on sudden
-  ones; running both with the alarm budget split between them is the
-  obvious next step and has not been tried. Its threshold, like every
+  ones. Running both with the budget split keeps both strengths, but
+  every Gaussian threshold so far has alarmed more on the test seeds
+  than on the 100 calibration seeds it was set on, so the next step is
+  more clean calibration runs. Its threshold, like every
   threshold here, assumes the clean runs look like the field: a real
   vehicle that stops, reverses or slips would move the clean window
   means, and the Gaussian would have to be refitted on its own clean
