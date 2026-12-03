@@ -165,6 +165,7 @@ python experiments/hard_iron_hold.py    # about 16 min
 python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
 python experiments/clean_gaussian.py    # about 4.5 min on 4 cores
 python experiments/either_alarm.py      # about 4 min on 4 cores
+python experiments/calibration_size.py  # about 8 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -290,6 +291,31 @@ much the same; a quarter alarms 1.5 times an hour. The CUSUM's
 calibration rate moves in steps of one alarm in 16.5 h, so its threshold
 grid is coarse at these shares.
 
+Those test rates turned out to say more about the 100 calibration seeds
+than about the Gaussian (`calibration_size.py`). Setting every threshold
+again on 500 clean calibration seeds and counting alarms on 500 clean
+test seeds (82.6 h, 64 to 83 alarms per detector) gives:
+
+| detector | budget, 100 seeds | test | budget, 500 seeds | test |
+|---|---|---|---|---|
+| CUSUM at 10.5 | 0.79/h | 1.00/h | 0.99/h | 1.00/h |
+| Gaussian, 30 s | 0.79/h | 0.97/h | 0.99/h | 0.88/h |
+| Gaussian, 60 s | 0.79/h | 2.60/h | 0.99/h | 0.77/h |
+| either, half each | 0.79/h | 0.99/h | 0.99/h | 0.88/h |
+
+The CUSUM itself alarms 1.0 times an hour on the larger test set, so the
+first 100 calibration seeds were simply quiet and the 0.79/h budget they
+gave was low; the 0.5/h on test seeds 0-99 was the other side of the
+same noise. With 500 calibration seeds every detector comes in at or
+under its budget. The 60 s window is the one that needed it: its 100-seed
+threshold (23.4) was far too low and the 500-seed one is 27.3. At the
+new budget the 30 s Gaussian finds 0.02 and 0.05 m/s on 0.51 and 0.97 of
+runs, much as before, and the 60 s one finds them on 0.54 and 0.99, the
+slowest drag after a median 91 s instead of 142 s, but it is slower on
+everything faster: 0.1 m/s along the track in 21.6 s and the 5 m jump in
+4.9 s. Half and half with the CUSUM finds 0.05 m/s on 0.93 of runs and
+the jump in 0.4 s.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -304,15 +330,16 @@ grid is coarse at these shares.
   my value is a guess. A temperature input would let it be much smaller.
 - The false alarm rates rest on 6.4 h of clean runs for the CUSUM
   comparison and 16.5 h per magnetometer case, a handful of alarms each,
-  so they show the order of magnitude, not the exact rate.
+  so they show the order of magnitude, not the exact rate. Only
+  `calibration_size.py` uses 500 clean runs on each side (about 80
+  alarms per detector); on the hard-iron filter it moved the CUSUM's
+  rate from 0.5/h on 100 test seeds to 1.0/h.
 - Not tried yet: an attacker who ramps the rate up slowly, and an attack
   that starts long after the offset has settled.
 - The clean Gaussian beats the CUSUM on slow drags and loses on sudden
-  ones. Running both with the budget split keeps both strengths, but
-  every Gaussian threshold so far has alarmed more on the test seeds
-  than on the 100 calibration seeds it was set on, so the next step is
-  more clean calibration runs. Its threshold, like every
-  threshold here, assumes the clean runs look like the field: a real
+  ones. Running both with the budget split keeps both strengths, and
+  with thresholds set on 500 clean runs every detector holds its budget
+  on 500 clean test runs. Its threshold, like every threshold here, assumes the clean runs look like the field: a real
   vehicle that stops, reverses or slips would move the clean window
   means, and the Gaussian would have to be refitted on its own clean
   logs. The logistic model has only seen drags to the left and is kept

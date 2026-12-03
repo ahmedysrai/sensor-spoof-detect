@@ -736,3 +736,61 @@ setting, nearly the Gaussian's slow-drag numbers with the CUSUM's jump
 delay, at a test rate about 40 % over the budget. Before quoting it as
 the result, the thresholds need more clean calibration seeds; that is
 the same fix the 60 s window was waiting for, so both go together.
+
+## 2026-12-03
+
+Thresholds set again on more clean calibration seeds
+(experiments/calibration_size.py, about 8 min on 4 cores). Calibration
+seeds 2000-2499, of which the first 100 are the ones used so far; the
+clean test set is seeds 0-99 plus 3000-3399, 500 runs, 82.6 h. Budget is
+the CUSUM at 10.5 on whichever calibration set is in use. The "either"
+CUSUM grid is 0.25 now instead of 0.5, which is why its 100-seed CUSUM
+threshold is 11.25 and not 11.5 as on 12-02.
+
+```
+clean test: 500 seeds, 82.6 h after the 5 s start
+
+calib seeds detector   thresholds                    budget   calib    test  alarms
+100         CUSUM      CUSUM 10.50                   0.79/h  0.79/h  1.00/h      83
+100         G 30s      G 30s 25.6                    0.79/h  0.79/h  0.97/h      80
+100         G 60s      G 60s 23.4                    0.79/h  0.67/h  2.60/h     215
+100         either 0.5 CUSUM 11.25, G 30s 28.7       0.79/h  0.67/h  0.99/h      82
+500         CUSUM      CUSUM 10.50                   0.99/h  0.99/h  1.00/h      83
+500         G 30s      G 30s 26.2                    0.99/h  0.99/h  0.88/h      73
+500         G 60s      G 60s 27.3                    0.99/h  0.99/h  0.77/h      64
+500         either 0.5 CUSUM 11.25, G 30s 31.4       0.99/h  0.96/h  0.88/h      73
+
+attacks, thresholds from 500 calibration seeds, test seeds 0-99
+                         CUSUM          G 30s          G 60s     either 0.5
+attack            found  delay   found  delay   found  delay   found  delay
+left 0.02 m/s      0.25  337.1    0.51  142.1    0.54   91.2    0.37  200.8
+left 0.05 m/s      0.74   58.7    0.97   31.8    0.99   40.2    0.93   33.7
+left 0.1 m/s       0.99   18.0    1.00   20.1    1.00   25.2    1.00   18.4
+right 0.05 m/s     0.72   57.8    0.99   32.4    0.99   42.4    0.97   35.2
+along 0.1 m/s      1.00   13.8    1.00   17.8    1.00   21.6    1.00   14.1
+jump 5 m           1.00    0.3    1.00    2.8    1.00    4.9    1.00    0.4
+```
+
+I had read the calibration-to-test gap as a Gaussian problem. It was
+mostly the calibration seeds: the CUSUM, whose threshold is fixed, alarms
+1.00/h on the 500 test seeds against 0.79/h on calibration seeds
+2000-2099, so those 100 runs were quiet and set a low budget for
+everyone. The 0.5/h the CUSUM showed on test seeds 0-99 was the opposite
+draw. On 500 seeds the 30 s Gaussian came out at the budget even with
+the 100-seed threshold (0.97 against a true rate near 1.0).
+
+The 60 s window is the exception and really did need the seeds: 23.4 on
+100 seeds gives 2.60/h, 27.3 on 500 gives 0.77/h. A 60 s window has half
+as many independent windows per run, so its calibration tail is thinner.
+
+With the 500-seed thresholds everything sits at or under its budget on
+test (0.77 to 1.00/h). The 60 s Gaussian is the best on the slowest drag
+(0.02 m/s found on 0.54 after a median 91 s, 30 s window 0.51 after
+142 s) and pays everywhere else, 4.9 s on the jump. The half split keeps
+the jump at 0.4 s but loses some of the slowest drag (0.37 against 0.51)
+at this budget.
+
+Next: put the CUSUM, 30 s Gaussian, 60 s Gaussian and the half split,
+all on 500-seed thresholds, into the one comparison table the definition
+of done asks for, with the per-step chi-square gate as the baseline row,
+and a figure from a script.

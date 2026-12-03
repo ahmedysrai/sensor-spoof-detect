@@ -59,8 +59,11 @@ found on 98 % of runs after a median 32 s, to the left or the right,
 against 74 % after 59 s for the CUSUM. It is slower on a sudden 5 m jump
 (2.7 s against 0.3 s). Running the two together, alarming on either with
 the alarm budget split between them, keeps most of both: 0.05 m/s found
-on 95 % of runs and the jump in 0.4 s, though clean test runs alarm 1.1
-times an hour against a budget of 0.8. HOW_IT_WORKS.md explains the
+on 95 % of runs and the jump in 0.4 s. Its clean test runs alarmed 1.1
+times an hour against a budget of 0.8 set on 100 clean runs, but that
+budget was itself low: set on 500 clean runs it is 1.0 an hour, and on
+500 clean test runs (83 h) the pair alarms 0.9 times an hour and finds
+0.05 m/s on 93 % of runs. HOW_IT_WORKS.md explains the
 filters, the detectors and where the simulation flatters them; NOTES.md
 has the dated numbers.
 
@@ -81,6 +84,7 @@ python experiments/hard_iron_hold.py    # about 16 min
 python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
 python experiments/clean_gaussian.py    # about 4.5 min on 4 cores
 python experiments/either_alarm.py      # about 4 min on 4 cores
+python experiments/calibration_size.py  # about 8 min on 4 cores
 ```
 
 ## Check a log
