@@ -78,6 +78,11 @@ TEST_ATTACKS = [
 
 
 def innovations(seed, kind, size):
+    return filter_run(seed, kind, size)[1]
+
+
+def filter_run(seed, kind, size):
+    """NIS per step and track-frame innovations for one seed and attack."""
     rng = np.random.default_rng(seed)
     traj = simulate_trajectory(rng, N_STEPS, DT_S, ACC_STD_MPS2)
     speed = wheel_speed(rng, traj, SPEED_STD_MPS)
@@ -94,7 +99,7 @@ def innovations(seed, kind, size):
         z = jump(z, t, T_ATTACK_S, np.array([-0.5, 2.0]) / np.hypot(0.5, 2) * size)
     yaw = gyro_yaw_rate(rng, traj, GYRO_STD_RADPS, bias_radps=OFFSET_RADPS)
     mag = magnetometer(rng, traj, FIELD_UT, MAG_NOISE_UT, (HARD_IRON_UT, 0.0))
-    _, _, nu = run_gnss_odo_gyro_filter(
+    _, nis, nu = run_gnss_odo_gyro_filter(
         z,
         speed,
         yaw,
@@ -110,7 +115,7 @@ def innovations(seed, kind, size):
         hard_iron_std_ut=HARD_IRON_UT,
         field_ut=FIELD_UT,
     )
-    return nu
+    return nis, nu
 
 
 def batch(pool, seeds, attacks):
