@@ -166,6 +166,8 @@ python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
 python experiments/clean_gaussian.py    # about 4.5 min on 4 cores
 python experiments/either_alarm.py      # about 4 min on 4 cores
 python experiments/calibration_size.py  # about 8 min on 4 cores
+pip install -e ".[plot]"
+python experiments/detector_table.py    # about 6 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -316,6 +318,39 @@ everything faster: 0.1 m/s along the track in 21.6 s and the 5 m jump in
 4.9 s. Half and half with the CUSUM finds 0.05 m/s on 0.93 of runs and
 the jump in 0.4 s.
 
+All of them side by side, with the per-step chi-square gate on the NIS
+as the baseline (`detector_table.py`). Every threshold is set on the 500
+clean calibration seeds to 0.99 alarms an hour; the gate's comes out at
+26.4 on 4 degrees of freedom. Clean rates are from the 500 test seeds
+(83 h), attacks from test seeds 0-99; each cell is the fraction of runs
+found and the median delay after onset.
+
+| attack | gate | CUSUM | Gaussian 30 s | Gaussian 60 s | either, half each |
+|---|---|---|---|---|---|
+| none, alarms per hour | 0.97 | 1.00 | 0.88 | 0.77 | 0.88 |
+| 0.02 m/s left | 0.15, 235 s | 0.25, 337 s | 0.51, 142 s | 0.54, 91 s | 0.37, 201 s |
+| 0.05 m/s left | 0.20, 252 s | 0.74, 59 s | 0.97, 32 s | 0.99, 40 s | 0.93, 34 s |
+| 0.1 m/s left | 0.37, 321 s | 0.99, 18 s | 1.00, 20 s | 1.00, 25 s | 1.00, 18 s |
+| 0.05 m/s right | 0.19, 206 s | 0.72, 58 s | 0.99, 32 s | 0.99, 42 s | 0.97, 35 s |
+| 0.1 m/s along | 1.00, 82 s | 1.00, 14 s | 1.00, 18 s | 1.00, 22 s | 1.00, 14 s |
+| 5 m jump | 0.83, 1.0 s | 1.00, 0.3 s | 1.00, 2.8 s | 1.00, 4.9 s | 1.00, 0.4 s |
+
+The gate finds the sideways drags no more often than its false alarms
+would on their own: at 0.97/h, 0.14 of runs get an alarm somewhere in the
+540 s after onset whatever happens. A slow drag never makes one step's
+NIS large. It also misses the 5 m jump on 17 runs in 100, because with
+the offset states in the filter a 5 m step against 1.5 m GNSS noise is
+not always past a threshold set for one alarm an hour.
+
+![Fraction of runs alarmed against time after onset](figures/detection_by_time.png)
+
+The figure, from the same script, shows how the found fractions build
+up over the run for the two slowest drags; the dashed line is what false
+alarms alone would give. Which detector to use depends on what matters
+more: the 60 s Gaussian for the slowest drag, the CUSUM for a sudden
+jump, and the half split for a detector that is close to the best on
+both.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -331,7 +366,8 @@ the jump in 0.4 s.
 - The false alarm rates rest on 6.4 h of clean runs for the CUSUM
   comparison and 16.5 h per magnetometer case, a handful of alarms each,
   so they show the order of magnitude, not the exact rate. Only
-  `calibration_size.py` uses 500 clean runs on each side (about 80
+  `calibration_size.py` and `detector_table.py` use 500 clean runs on
+  each side (about 80
   alarms per detector); on the hard-iron filter it moved the CUSUM's
   rate from 0.5/h on 100 test seeds to 1.0/h.
 - Not tried yet: an attacker who ramps the rate up slowly, and an attack

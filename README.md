@@ -63,7 +63,15 @@ on 95 % of runs and the jump in 0.4 s. Its clean test runs alarmed 1.1
 times an hour against a budget of 0.8 set on 100 clean runs, but that
 budget was itself low: set on 500 clean runs it is 1.0 an hour, and on
 500 clean test runs (83 h) the pair alarms 0.9 times an hour and finds
-0.05 m/s on 93 % of runs. HOW_IT_WORKS.md explains the
+0.05 m/s on 93 % of runs. A per-step chi-square gate on the filter's
+NIS, at the same false alarm rate, finds the slow sideways drags no more
+often than its false alarms alone would (0.05 m/s on 20 % of runs) and
+misses 17 % of 5 m jumps; HOW_IT_WORKS.md has the full table of all five
+detectors and the plot below, from `experiments/detector_table.py`.
+
+![Fraction of runs alarmed against time after onset](figures/detection_by_time.png)
+
+HOW_IT_WORKS.md explains the
 filters, the detectors and where the simulation flatters them; NOTES.md
 has the dated numbers.
 
@@ -85,6 +93,8 @@ python experiments/learned_vs_cusum.py  # about 4 min on 4 cores
 python experiments/clean_gaussian.py    # about 4.5 min on 4 cores
 python experiments/either_alarm.py      # about 4 min on 4 cores
 python experiments/calibration_size.py  # about 8 min on 4 cores
+pip install -e ".[plot]"
+python experiments/detector_table.py    # about 6 min on 4 cores
 ```
 
 ## Check a log

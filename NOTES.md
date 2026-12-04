@@ -794,3 +794,56 @@ Next: put the CUSUM, 30 s Gaussian, 60 s Gaussian and the half split,
 all on 500-seed thresholds, into the one comparison table the definition
 of done asks for, with the per-step chi-square gate as the baseline row,
 and a figure from a script.
+
+## 2026-12-04
+
+All detectors in one table (experiments/detector_table.py, about 5.5 min
+on 4 cores), with the per-step chi-square gate on the 4-dof NIS added as
+the baseline. Every threshold is set on calibration seeds 2000-2499 to
+the CUSUM's rate there (0.99/h). The gate counts one alarm per excursion
+of the NIS above its threshold, like the Gaussians, and lands at 26.4,
+a per-step P_fa of 2.6e-5. Clean rates on the 500 test seeds (83 h),
+attacks on test seeds 0-99:
+
+```
+                          gate          CUSUM          G 30s          G 60s     either 0.5
+clean, 83 h        0.97/h   80    1.00/h   83    0.88/h   73    0.77/h   64    0.88/h   73
+attack            found  delay   found  delay   found  delay   found  delay   found  delay
+left 0.02 m/s      0.15  235.1    0.25  337.1    0.51  142.1    0.54   91.2    0.37  200.8
+left 0.05 m/s      0.20  252.0    0.74   58.7    0.97   31.8    0.99   40.2    0.93   33.7
+left 0.1 m/s       0.37  320.8    0.99   18.0    1.00   20.1    1.00   25.2    1.00   18.4
+right 0.05 m/s     0.19  206.2    0.72   57.8    0.99   32.4    0.99   42.4    0.97   35.2
+along 0.1 m/s      1.00   82.2    1.00   13.8    1.00   17.8    1.00   21.6    1.00   14.1
+jump 5 m           0.83    1.0    1.00    0.3    1.00    2.8    1.00    4.9    1.00    0.4
+```
+
+The four columns other than the gate repeat 12-03 exactly, which checks
+the reuse of calibration_size.py and the change to learned_vs_cusum.py
+(filter_run now returns the NIS as well).
+
+The gate is at chance on the sideways drags. At 0.97/h, false alarms
+alone would put an alarm in 1 - exp(-0.97 * 540 / 3600) = 0.14 of runs
+over the 540 s after onset, and it finds 0.02 and 0.05 m/s on 0.15 and
+0.20. Even 0.1 m/s is only 0.37. A slow drag never makes one step's
+NIS large; it is the same reason the first GNSS-only filter missed a
+1 m/s drag-off (11-18), now with more sensors. It finds the 0.1 m/s
+drag along the track on every run, but after 82 s against 14 s for the
+CUSUM, and misses the 5 m jump on 17 of 100 runs: with the free offset
+states and the gyro offset in the filter, 5 m against 1.5 m GNSS noise
+is not always past a gate set at one alarm an hour.
+
+figures/detection_by_time.png plots, for 0.02 and 0.05 m/s to the left,
+the fraction of runs with an alarm by each time after onset, with the
+false-alarm-only curve as a dashed line. Read off the plot: at
+0.05 m/s the three Gaussian-based detectors reach 0.8 about a minute
+after onset, while the CUSUM is still under 0.6 at 200 s. At 0.02 m/s the 60 s Gaussian
+leads all the way, and the gate follows the dashed line.
+
+First figure attempt had the legend over the gate and dashed lines in
+the right panel; moved it to the empty top left of the left panel. The
+table was identical on all three runs.
+
+Next: the definition of done still needs the CLI on logs at mixed
+rates, cited u-blox M8 GNSS noise, wheel slip and LiDAR. For the
+detectors, an attacker who ramps the rate up slowly is the obvious
+case not yet in the table.
