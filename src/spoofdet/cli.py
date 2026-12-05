@@ -10,8 +10,10 @@ A log has a header row and one row per sample at a fixed rate:
 Positions are GNSS fixes in a local ENU frame, speed is wheel odometry,
 yaw rate is the gyro z axis (counterclockwise positive), and the optional
 magnetometer columns are the horizontal body-frame reading, forward and
-left. Every row needs every column; a sensor at a lower rate has to be
-held or interpolated onto the common rate before this sees it.
+left. The rows come at the wheel and gyro rate, which need a value on
+every row. GNSS and magnetometer cells may be empty on rows where that
+sensor had no new reading, so a 1 Hz receiver goes in as is, without
+holding or interpolating its fixes.
 """
 
 import argparse
@@ -38,8 +40,12 @@ INNOVATION_NAMES = ["along", "across", "speed", "heading"]
 def read_log(path):
     """Columns of a CSV log as a dict of float arrays, checked for use.
 
-    Raises ValueError for a missing column, a non-numeric or empty cell, or
-    sample times that are not evenly spaced (within 1 % of the median step).
+    Raises ValueError for a missing column, a non-numeric cell, an empty
+    cell in a column that needs a value on every row (time, speed, yaw
+    rate), a fix or magnetometer reading with only one of its two cells
+    filled, no GNSS fixes at all, or sample times that are not evenly
+    spaced (within 1 % of the median step). Empty GNSS and magnetometer
+    cells stay NaN.
     """
     with open(path) as f:
         header = [h.strip() for h in f.readline().split(",")]
@@ -49,9 +55,13 @@ def read_log(path):
     has_mag = [c in header for c in MAG]
     if any(has_mag) and not all(has_mag):
         raise ValueError(f"{path}: need both {MAG[0]} and {MAG[1]}, or neither")
-    # genfromtxt reads empty and non-numeric cells as NaN, caught below
+    # genfromtxt reads empty and non-numeric cells as NaN; this tells them
+    # apart, since only empty ones are allowed, and only in some columns
     try:
         data = np.genfromtxt(path, delimiter=",", skip_header=1, ndmin=2)
+        text = np.genfromtxt(
+            path, delimiter=",", skip_header=1, ndmin=2, dtype=str, autostrip=True
+        )
     except ValueError as e:
         # genfromtxt lists every bad row; the first one is enough
         lines = [ln.strip() for ln in str(e).splitlines()]
@@ -60,11 +70,24 @@ def read_log(path):
         raise ValueError(
             f"{path}: {data.shape[1]} values per row, header has {len(header)}"
         )
-    bad = np.flatnonzero(~np.isfinite(data).all(axis=1))
+    sparse = [i for i, h in enumerate(header) if h in ("east_m", "north_m", *MAG)]
+    empty = text == ""
+    empty[:, [i for i in range(len(header)) if i not in sparse]] = False
+    bad = np.flatnonzero((~np.isfinite(data) & ~empty).any(axis=1))
     if len(bad):
         # +2: one for the header, one for counting rows from 1
         raise ValueError(f"{path}: empty or non-finite value on line {bad[0] + 2}")
     log = {name: data[:, i] for i, name in enumerate(header)}
+    for pair in (["east_m", "north_m"], MAG):
+        if pair[0] not in log:
+            continue
+        half = np.flatnonzero(np.isnan(log[pair[0]]) != np.isnan(log[pair[1]]))
+        if len(half):
+            raise ValueError(
+                f"{path}: line {half[0] + 2} has only one of {pair[0]}, {pair[1]}"
+            )
+    if np.isnan(log["east_m"]).all():
+        raise ValueError(f"{path}: no GNSS fixes")
     steps = np.diff(log["t_s"])
     if len(steps) == 0:
         raise ValueError(f"{path}: need more than one sample")
@@ -95,14 +118,25 @@ def alarm_intervals(t_s, alarms, merge_gap_s):
     return [(t_s[k[a]], t_s[k[b]], b - a + 1) for a, b in zip(starts, ends)]
 
 
+def fix_interval_s(log):
+    """Median time between GNSS fixes in the log."""
+    t_fix = log["t_s"][np.isfinite(log["east_m"])]
+    if len(t_fix) < 2:
+        return float(np.median(np.diff(log["t_s"])))
+    return float(np.median(np.diff(t_fix)))
+
+
 def detect(log, args):
     """Filter the log; returns the NIS, track-frame innovations and alarms."""
     t_s = log["t_s"]
     dt_s = float(np.median(np.diff(t_s)))
-    n_init = max(2, round(args.start_s / dt_s))
+    start_s = args.start_s
+    if start_s is None:
+        start_s = max(5.0, 10.0 * fix_interval_s(log))
+    n_init = max(2, round(start_s / dt_s))
     if len(t_s) <= n_init:
         raise ValueError(
-            f"{len(t_s)} samples, the {args.start_s:g} s start-up window alone "
+            f"{len(t_s)} samples, the {start_s:g} s start-up window alone "
             f"needs {n_init}"
         )
     kwargs = {}
@@ -150,7 +184,10 @@ def cmd_detect(args):
 
     any_alarm = alarms.any(axis=1)
     intervals = alarm_intervals(t_s, any_alarm, args.merge_gap_s)
-    sensors = "GNSS, wheel speed, gyro" + (", magnetometer" if MAG[0] in log else "")
+    gnss_hz = 1.0 / fix_interval_s(log)
+    sensors = f"GNSS {gnss_hz:.3g} Hz, wheel speed, gyro" + (
+        ", magnetometer" if MAG[0] in log else ""
+    )
     print(f"{args.log}: {len(t_s)} samples, {t_s[-1] - t_s[0]:.1f} s, {sensors}")
     if not intervals:
         print("no alarms")
@@ -168,12 +205,20 @@ def cmd_simulate(args):
     dt_s = 0.1
     traj = simulate_trajectory(rng, round(args.duration_s / dt_s), dt_s)
     z = gnss_fixes(rng, traj)
+    every = round(1.0 / (args.gnss_hz * dt_s))
+    if every < 1 or abs(every * args.gnss_hz * dt_s - 1.0) > 1e-9:
+        print(
+            f"spoofdet: --gnss-hz {args.gnss_hz:g} does not divide the 10 Hz rate",
+            file=sys.stderr,
+        )
+        return 2
     if args.attack == "jump":
         z = jump(z, traj.t_s, args.attack_start_s, (args.size, 0.0))
     elif args.attack == "drag":
         z = drag_off(z, traj.t_s, args.attack_start_s, args.size)
     elif args.attack == "drag-across":
         z = drag_across_track(z, traj.t_s, args.attack_start_s, args.size, traj.vel_mps)
+    z[np.arange(len(z)) % every != 0] = np.nan
     cols = [traj.t_s, z[:, 0], z[:, 1], wheel_speed(rng, traj)]
     cols.append(gyro_yaw_rate(rng, traj, bias_radps=np.deg2rad(args.gyro_offset_dps)))
     names = list(REQUIRED)
@@ -181,14 +226,14 @@ def cmd_simulate(args):
         mag = magnetometer(rng, traj, offset_ut=(args.hard_iron_ut, 0.0))
         cols += [mag[:, 0], mag[:, 1]]
         names += MAG
-    np.savetxt(
-        args.log,
-        np.column_stack(cols),
-        delimiter=",",
-        header=",".join(names),
-        comments="",
-        fmt="%.6g",
-    )
+    rows = np.column_stack(cols)
+    with open(args.log, "w") as f:
+        f.write(",".join(names) + "\n")
+        # empty cell, not "nan", for a row without a fix
+        f.writelines(
+            ",".join("" if np.isnan(v) else f"{v:.6g}" for v in row) + "\n"
+            for row in rows
+        )
     return 0
 
 
@@ -203,7 +248,8 @@ def build_parser():
         help="flag spoofed intervals in a CSV log",
         description="Columns: t_s, east_m, north_m, speed_mps, yaw_rate_radps, "
         "and optionally mag_fwd_ut, mag_left_ut. One row per sample at a fixed "
-        "rate. Exit status 0 with no alarms, 1 with alarms, 2 on a bad log.",
+        "rate; GNSS and magnetometer cells may be empty on rows without a new "
+        "reading. Exit status 0 with no alarms, 1 with alarms, 2 on a bad log.",
     )
     d.add_argument("log", help="CSV log with a header row")
     d.add_argument("--out", help="write per-step NIS, innovations and alarms here")
@@ -275,9 +321,9 @@ def build_parser():
     d.add_argument(
         "--start-s",
         type=float,
-        default=5.0,
         metavar="S",
-        help="start-up window for the heading fit in s (default 5)",
+        help="start-up window for the heading fit in s (default 5, or 10 GNSS "
+        "fix intervals if that is longer)",
     )
     d.add_argument(
         "--drift",
@@ -290,7 +336,7 @@ def build_parser():
         type=float,
         default=10.5,
         help="CUSUM threshold, 10.5 is about 1 false alarm an hour "
-        "at 10 Hz (default 10.5)",
+        "with every sensor at 10 Hz (default 10.5)",
     )
     d.add_argument(
         "--merge-gap-s",
@@ -311,6 +357,14 @@ def build_parser():
         help="length in s (default 600)",
     )
     s.add_argument("--seed", type=int, default=0)
+    s.add_argument(
+        "--gnss-hz",
+        type=float,
+        default=10.0,
+        metavar="HZ",
+        help="GNSS fix rate, a divisor of 10 Hz; rows between fixes get empty "
+        "GNSS cells (default 10)",
+    )
     s.add_argument(
         "--attack",
         choices=["none", "jump", "drag", "drag-across"],

@@ -87,3 +87,54 @@ def test_detect_reports_bad_log_with_status_2(tmp_path, capsys):
     p = write(tmp_path / "a.csv", "t_s,east_m", [[0, 0]])
     assert main(["detect", str(p)]) == 2
     assert "missing column" in capsys.readouterr().err
+
+
+def test_read_log_keeps_empty_gnss_cells_as_nan(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text(HEADER + "\n0,1,2,1,0\n0.1,,,1,0\n0.2,3,4,1,0\n")
+    log = read_log(p)
+    np.testing.assert_array_equal(log["east_m"], [1.0, np.nan, 3.0])
+    np.testing.assert_array_equal(log["north_m"], [2.0, np.nan, 4.0])
+
+
+def test_read_log_rejects_empty_speed_cell(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text(HEADER + "\n0,1,2,1,0\n0.1,,,,0\n0.2,3,4,1,0\n")
+    with pytest.raises(ValueError, match="line 3"):
+        read_log(p)
+
+
+def test_read_log_rejects_half_a_magnetometer_reading(tmp_path):
+    p = tmp_path / "a.csv"
+    head = HEADER + ",mag_fwd_ut,mag_left_ut"
+    p.write_text(head + "\n0,1,2,1,0,3,20\n0.1,,,1,0,,20\n0.2,3,4,1,0,,\n")
+    with pytest.raises(ValueError, match="line 3 has only one of mag_fwd_ut"):
+        read_log(p)
+
+
+def test_read_log_rejects_log_without_fixes(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text(HEADER + "\n0,,,1,0\n0.1,,,1,0\n")
+    with pytest.raises(ValueError, match="no GNSS fixes"):
+        read_log(p)
+
+
+def test_detect_finds_sideways_drag_with_one_hz_fixes(tmp_path, capsys):
+    log = str(tmp_path / "log.csv")
+    common = ["--duration-s", "300", "--seed", "1", "--gnss-hz", "1"]
+    main(["simulate", log, *common])
+    rows = (tmp_path / "log.csv").read_text().splitlines()[1:]
+    assert sum(r.split(",")[1] == "" for r in rows) == 2700
+    assert main(["detect", log]) == 0
+    main(["simulate", log, *common, "--attack", "drag-across", "--size", "0.2"])
+    capsys.readouterr()
+    assert main(["detect", log]) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert "GNSS 1 Hz" in lines[0]
+    first_s = float(lines[1].split()[1])
+    assert 60.0 < first_s < 120.0
+
+
+def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):
+    assert main(["simulate", str(tmp_path / "a.csv"), "--gnss-hz", "3"]) == 2
+    assert "does not divide" in capsys.readouterr().err
