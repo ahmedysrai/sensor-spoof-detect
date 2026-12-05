@@ -168,6 +168,7 @@ python experiments/either_alarm.py      # about 4 min on 4 cores
 python experiments/calibration_size.py  # about 8 min on 4 cores
 pip install -e ".[plot]"
 python experiments/detector_table.py    # about 6 min on 4 cores
+python experiments/gnss_rate.py         # about 4 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -351,6 +352,28 @@ more: the 60 s Gaussian for the slowest drag, the CUSUM for a sudden
 jump, and the half split for a detector that is close to the best on
 both.
 
+GNSS at a lower rate than the wheel and gyro, through `spoofdet detect`
+with its defaults (hard-iron filter, CUSUM 0.5/10.5, start window 5 s
+or 10 fix intervals), 100 seeds of 600 s (`gnss_rate.py`). Found
+fraction and median delay:
+
+| GNSS rate | clean alarms/h | across 0.02 m/s | across 0.05 m/s | across 0.1 m/s | 5 m jump |
+|---|---|---|---|---|---|
+| 10 Hz | 0.97 | 0.34 (205 s) | 0.71 (58 s) | 0.98 (17 s) | 1.00 (0.3 s) |
+| 5 Hz | 0.73 | 0.31 (284 s) | 0.70 (65 s) | 0.99 (21 s) | 1.00 (0.7 s) |
+| 1 Hz | 0.61 | 0.25 (299 s) | 0.60 (165 s) | 0.96 (44 s) | 1.00 (3.0 s) |
+
+Clean rates are over 16.5 h per row. Between fixes the filter updates
+on wheel speed and magnetometer only, and the along and across columns
+are empty, so the CUSUM sums ten times fewer position innovations an
+hour at 1 Hz. Each one leans a little further (mean scaled across
+innovation 0.62 against 0.52 over the first 100 s of a 0.1 m/s drag,
+5 seeds, a check with `--out`), but nowhere near ten times further, and
+the CUSUM only gains what is above the 0.5 drift on each sample. Both
+the false alarm rate and the detection fall. The threshold was set for 10 Hz; lowering it to bring 1 Hz back
+to about 1/h would buy back some of the delay, and I have not done
+that yet.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -382,4 +405,7 @@ both.
   as the baseline that lost.
 - Still to come from the scope: cited u-blox M8 GNSS noise in place of
   the assumed 1.5 m, wheel slip and LiDAR. The `spoofdet` command (README) runs the
-  filter on a CSV log, but needs every sensor on one fixed rate.
+  filter on a CSV log at the wheel and gyro rate, with GNSS and
+  magnetometer cells left empty between readings. Its CUSUM threshold
+  is the 10 Hz one whatever the GNSS rate, and wheel speed and gyro still
+  need one fixed common rate.

@@ -847,3 +847,42 @@ Next: the definition of done still needs the CLI on logs at mixed
 rates, cited u-blox M8 GNSS noise, wheel slip and LiDAR. For the
 detectors, an attacker who ramps the rate up slowly is the obvious
 case not yet in the table.
+
+## 2026-12-05
+
+GNSS at a lower rate than the wheel and gyro. The gyro filter now skips
+a missing fix, speed or magnetometer row (NaN) and updates on what is
+there, and `spoofdet detect` takes logs with empty GNSS and magnetometer
+cells between readings. First try at 1 Hz in a unit test: the 5 s start
+window holds five fixes and the heading sd came out at 0.34 rad, over
+the 0.2 limit, so the filter refused to start. The CLI's default start
+window is now 5 s or 10 fix intervals, whichever is longer.
+
+experiments/gnss_rate.py (about 4 min on 4 cores): `spoofdet simulate`
+logs, fixes kept on every row, every 2nd or every 10th, then `spoofdet
+detect` with its defaults. 100 seeds of 600 s, attacks from 60 s.
+
+```
+GNSS rate | clean alarms/h | found (median delay s) per attack
+          |                | drag-across 0.02 | drag-across 0.05 | drag-across 0.1 | jump 5
+    10 Hz |  0.97 (16.5 h) | 0.34 (204.7) | 0.71 (58.4) | 0.98 (16.7) | 1.00 (0.3)
+     5 Hz |  0.73 (16.5 h) | 0.31 (283.6) | 0.70 (64.8) | 0.99 (21.4) | 1.00 (0.7)
+     1 Hz |  0.61 (16.4 h) | 0.25 (299.0) | 0.60 (164.8) | 0.96 (44.0) | 1.00 (3.0)
+```
+
+Same threshold (10.5) at every rate, so the lower rates alarm less and
+detect later. 0.1 m/s takes 44 s at 1 Hz against 17 s at 10 Hz. Over the
+first 100 s of a 0.1 m/s drag the scaled across innovation leans 0.62
+on average at 1 Hz and 0.52 at 10 Hz (5 seeds, scratch, from `--out`):
+a little larger per fix, but with ten times fewer fixes the CUSUM
+gains less. The 0.02 m/s fractions are close to what false alarms alone
+give (0.14 at 1/h over 540 s). These are not the detector_table.py
+numbers: the CLI's simulate draws its noise in its own order, so the
+seeds give different runs, though the 10 Hz clean rate (0.97/h) is
+close to the 1.00/h from calibration_size.py.
+
+Run twice (the second after removing an unused count from the script),
+identical tables.
+
+Next: a CUSUM threshold per GNSS rate set on clean logs to the same
+budget, to see how much of the 1 Hz delay that buys back.

@@ -95,6 +95,7 @@ python experiments/either_alarm.py      # about 4 min on 4 cores
 python experiments/calibration_size.py  # about 8 min on 4 cores
 pip install -e ".[plot]"
 python experiments/detector_table.py    # about 6 min on 4 cores
+python experiments/gnss_rate.py         # about 4 min on 4 cores
 ```
 
 ## Check a log
@@ -114,7 +115,7 @@ spoofdet detect log.csv --out steps.csv                     # about 2 s
 ```
 
 ```
-log.csv: 6000 samples, 599.9 s, GNSS, wheel speed, gyro, magnetometer
+log.csv: 6000 samples, 599.9 s, GNSS 10 Hz, wheel speed, gyro, magnetometer
 alarms 8.8 s to 8.8 s: 1 (across 1)
 alarms 84.0 s to 162.7 s: 8 (across 5, speed 1, heading 2)
 alarms 202.0 s to 305.9 s: 52 (across 51, heading 1)
@@ -133,6 +134,13 @@ simulator models (BMI088 gyro, BMM150 magnetometer) and the assumed GNSS
 and wheel speed values; `spoofdet detect --help` lists them. Exit status
 is 0 with no alarms, 1 with alarms and 2 for a log it cannot use.
 
-A log from a GNSS receiver and an IMU running at different rates needs
-resampling onto one rate first. The numbers above all come from simulated
-logs.
+The rows follow the wheel speed and gyro, which need a value on every
+row. A GNSS receiver or magnetometer that reports less often leaves its
+cells empty on the rows in between, and the filter updates on whatever
+is there, so a 1 Hz receiver goes in without resampling; `spoofdet
+simulate --gnss-hz 1` writes such a log. The start window then grows to
+10 fix intervals. At the same CUSUM threshold, 1 Hz fixes give fewer
+false alarms (0.61/h against 0.97/h at 10 Hz) and slower detection: the
+0.1 m/s sideways drag is found on 0.96 of runs after a median 44 s,
+against 0.98 after 17 s at 10 Hz (`experiments/gnss_rate.py`, 100
+seeds). The numbers above all come from simulated logs.
