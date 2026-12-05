@@ -412,3 +412,71 @@ def test_held_hard_iron_offset_stops_moving_at_the_hold_time():
 def test_hard_iron_hold_needs_the_offset_states(rng):
     with pytest.raises(ValueError, match="hard-iron offset states"):
         _mag_run(rng, (0.0, 0.0), hard_iron_hold_s=30.0)
+
+
+def one_hz(z):
+    """Fixes on every tenth sample only, NaN between: a 1 Hz receiver."""
+    sparse = np.full_like(z, np.nan)
+    sparse[::10] = z[::10]
+    return sparse
+
+
+def test_start_fit_skips_missing_fixes():
+    n, speed, rate = 50, 1.5, 0.4
+    psi = 0.3 + rate * DT_S * np.arange(n)
+    step = speed * DT_S * np.column_stack([np.cos(psi), np.sin(psi)])
+    fixes = np.r_[np.zeros((1, 2)), np.cumsum(step[:-1], axis=0)]
+    sparse = one_hz(fixes)
+    _, psi_end, _, _ = fit_start_heading(
+        sparse, np.full(n, speed), np.r_[0.0, np.full(n - 1, rate)], DT_S, GNSS_STD
+    )
+    assert psi_end == pytest.approx(psi[-1], abs=1e-9)
+    sparse[10:] = np.nan
+    with pytest.raises(ValueError, match="1 GNSS fix"):
+        fit_start_heading(sparse, np.full(n, speed), np.zeros(n), DT_S, GNSS_STD)
+
+
+def test_one_hz_fixes_give_three_dof_on_fix_steps_and_one_between(rng):
+    _, z, speed, rate = gnss_odo_gyro(rng, 5000)
+    # five fixes in the usual 5 s start window leave the heading sd near
+    # 0.3 rad, over the 0.2 limit, so start after 10 s
+    _, nis_vals, y = run_gnss_odo_gyro_filter(
+        one_hz(z), speed, rate, DT_S, ACC_STD, GNSS_STD, SPEED_STD, GYRO_STD, 100
+    )
+    fix = np.zeros(5000, dtype=bool)
+    fix[::10] = True
+    fix[:100] = False
+    between = ~fix
+    between[:100] = False
+    # 490 chi-square(3) values: standard error about 0.11; 4410 chi-square(1)
+    # values: about 0.02
+    assert np.mean(nis_vals[fix]) == pytest.approx(3.0, abs=0.35)
+    assert np.mean(nis_vals[between]) == pytest.approx(1.0, abs=0.1)
+    assert np.isnan(y[between, :2]).all() and np.isfinite(y[between, 2]).all()
+    np.testing.assert_allclose(np.std(y[fix], axis=0), 1.0, atol=0.1)
+
+
+def test_step_without_any_measurement_is_a_prediction_only(rng):
+    _, z, speed, rate = gnss_odo_gyro(rng, 200)
+    z, speed = z.copy(), speed.copy()
+    z[100:110] = np.nan
+    speed[100:110] = np.nan
+    xs, nis_vals, y = run_gnss_odo_gyro_filter(
+        z, speed, rate, DT_S, ACC_STD, GNSS_STD, SPEED_STD, GYRO_STD
+    )
+    assert np.isnan(nis_vals[100:110]).all() and np.isnan(y[100:110]).all()
+    assert np.isfinite(nis_vals[110:]).all()
+    # dead reckoning: position moves by speed * dt along the heading
+    step = xs[101, :2] - xs[100, :2]
+    assert np.hypot(*step) == pytest.approx(xs[100, 3] * DT_S, rel=1e-6)
+
+
+def test_fix_with_one_axis_missing_is_dropped_whole(rng):
+    _, z, speed, rate = gnss_odo_gyro(rng, 200)
+    z = z.copy()
+    z[120, 1] = np.nan
+    _, nis_vals, y = run_gnss_odo_gyro_filter(
+        z, speed, rate, DT_S, ACC_STD, GNSS_STD, SPEED_STD, GYRO_STD
+    )
+    assert np.isnan(y[120, :2]).all() and np.isfinite(y[120, 2])
+    assert np.isfinite(nis_vals[120])

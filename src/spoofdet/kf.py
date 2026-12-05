@@ -199,8 +199,18 @@ def fit_start_heading(fixes_m, speed_mps, yaw_rate_radps, dt_s, gnss_std_m):
     the fixes would not allow. Returns pos_m (2,), psi_rad, its variance
     and |(c, s)|, which should be close to 1 if the wheel speed scale is
     right.
+
+    Rows of `fixes_m` that are NaN (no fix on that sample, for a receiver
+    slower than the wheel and gyro rate) are left out of the solve; the
+    dead reckoning still uses every sample. Raises ValueError with fewer
+    than two fixes, which leave the four unknowns underdetermined.
     """
     n = len(fixes_m)
+    have = np.isfinite(fixes_m).all(axis=1)
+    if have.sum() < 2:
+        raise ValueError(
+            f"{have.sum()} GNSS fix(es) in the {n}-sample start window, need 2"
+        )
     # heading of each step relative to the final heading, and the
     # dead-reckoned position of each fix relative to the final fix
     rel_psi = -np.r_[np.cumsum((yaw_rate_radps[1:] * dt_s)[::-1])[::-1], 0.0]
@@ -213,7 +223,9 @@ def fit_start_heading(fixes_m, speed_mps, yaw_rate_radps, dt_s, gnss_std_m):
     A = np.zeros((2 * n, 4))
     A[0::2] = np.column_stack([np.ones(n), np.zeros(n), d[:, 0], -d[:, 1]])
     A[1::2] = np.column_stack([np.zeros(n), np.ones(n), d[:, 1], d[:, 0]])
-    coef, *_ = np.linalg.lstsq(A, fixes_m.reshape(-1), rcond=None)
+    rows = np.repeat(have, 2)
+    A = A[rows]
+    coef, *_ = np.linalg.lstsq(A, fixes_m.reshape(-1)[rows], rcond=None)
     cov = gnss_std_m**2 * np.linalg.inv(A.T @ A)
     c, sn = coef[2:]
     scale = np.hypot(c, sn)
@@ -290,6 +302,13 @@ def run_gnss_odo_gyro_filter(
     offset state can be pulled by a slow sideways drag (NOTES.md,
     2026-11-26); a held one cannot, but it also cannot follow an offset
     that really changes later.
+
+    A NaN in `fixes_m` (either axis), `speed_mps` or `mag_psi_rad` means no
+    such measurement on that step: the update uses only the rows that are
+    there, the NIS then has that many degrees of freedom, and the missing
+    columns of the track-frame innovations are NaN (which the CUSUM skips).
+    A step with nothing to update on is a prediction only, with NaN NIS.
+    The gyro drives the prediction, so it is needed on every step.
     """
     n = len(fixes_m)
     k0 = n_init - 1
@@ -352,18 +371,24 @@ def run_gnss_odo_gyro_filter(
         z = np.r_[fixes_m[k], speed_mps[k]]
         if mag_psi_rad is not None:
             z = np.r_[z, mag_psi_rad[k]]
+        have = np.isfinite(z)
+        have[:2] = have[:2].all()
         nu = z - H @ x
         if hard_iron:
             h_psi, H[3, [2, m - 2, m - 1]] = mag_heading_model(x[2], x[-2:], field_ut)
             nu[3] = mag_psi_rad[k] - h_psi
         if mag_psi_rad is not None:
             nu[3] = np.angle(np.exp(1j * nu[3]))
+        nu[~have] = 0.0
         c, sn = np.cos(x[2]), np.sin(x[2])
         T = np.eye(len(r))
         T[:2, :2] = [[c, sn], [-sn, c]]
         S_track = T @ (H @ P @ H.T + R) @ T.T
-        nu_track[k] = T @ nu / np.sqrt(np.diag(S_track))
-        held = slice(m - 2, m) if k >= k_hold else None
-        x, P, nis_vals[k] = _update(x, P, nu, H, R, held)
+        nu_track[k] = np.where(have, T @ nu / np.sqrt(np.diag(S_track)), np.nan)
+        if have.any():
+            held = slice(m - 2, m) if k >= k_hold else None
+            x, P, nis_vals[k] = _update(
+                x, P, nu[have], H[have], R[np.ix_(have, have)], held
+            )
         xs[k] = x
     return xs, nis_vals, nu_track
