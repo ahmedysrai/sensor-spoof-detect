@@ -886,3 +886,42 @@ identical tables.
 
 Next: a CUSUM threshold per GNSS rate set on clean logs to the same
 budget, to see how much of the 1 Hz delay that buys back.
+
+## 2026-12-06
+
+A CUSUM threshold per GNSS rate. experiments/gnss_rate_threshold.py
+sets the budget as the 10 Hz clean rate at 10.5 on 500 calibration logs
+(seeds 2000-2499, 83 h): 1.05/h. Each rate gets the lowest threshold on
+a 0.25 grid that stays within it on the same logs: 10.5 at 10 Hz, 10.25
+at 5 Hz, 9.75 at 1 Hz. Then 500 clean test logs (seeds 0-99 and
+3000-3399) and the gnss_rate.py attacks on seeds 0-99.
+
+```
+rate  | threshold | clean/h | drag-across 0.02 | 0.05 | 0.1 | jump 5
+10 Hz |     10.50 |    1.08 | 0.34 (204.7) | 0.71 (58.4) | 0.98 (16.7) | 1.00 (0.3)
+ 5 Hz |     10.50 |    0.85 | 0.31 (283.6) | 0.70 (64.8) | 0.99 (21.4) | 1.00 (0.7)
+ 5 Hz |     10.25 |    1.14 | 0.31 (283.6) | 0.72 (55.4) | 0.99 (21.0) | 1.00 (0.6)
+ 1 Hz |     10.50 |    0.62 | 0.25 (299.0) | 0.60 (164.8) | 0.96 (44.0) | 1.00 (3.0)
+ 1 Hz |      9.75 |    1.27 | 0.32 (296.6) | 0.66 (152.0) | 0.97 (41.0) | 1.00 (3.0)
+```
+
+The 10.5 rows match gnss_rate.py to the decimal, which checks that the
+script runs the same logs. Matching the budget buys back very little:
+the 0.1 m/s drag at 1 Hz goes from 44 s to 41 s, the 0.05 m/s from
+165 s to 152 s, against 17 s and 58 s at 10 Hz. So the 1 Hz delay comes
+from summing fewer position innovations, not from the threshold. The
+1 Hz test rate (1.27/h) also lands over the 1.05/h budget, the same
+calibration-versus-test gap seen on 12-03, here with 9.75 sitting on a
+steep part of the curve (1.03/h at 9.75, 1.33/h at 9.50 on calibration).
+
+Kept the CLI default at 10.5 for every rate and wrote the 1 Hz figures
+into its help text. A lower threshold at 1 Hz is a small gain bought
+with a less certain false alarm rate.
+
+The full run took 27 min on 4 cores; most of it is the CUSUM loop
+repeated over 17 thresholds on each clean log.
+
+Next: what would help 1 Hz is a smaller drift on the along and across
+columns, since each fix leans further than a 10 Hz one; try 0.25 and
+0.35 with thresholds set the same way.
+

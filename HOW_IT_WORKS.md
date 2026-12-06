@@ -169,6 +169,7 @@ python experiments/calibration_size.py  # about 8 min on 4 cores
 pip install -e ".[plot]"
 python experiments/detector_table.py    # about 6 min on 4 cores
 python experiments/gnss_rate.py         # about 4 min on 4 cores
+python experiments/gnss_rate_threshold.py  # about 27 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -370,9 +371,23 @@ hour at 1 Hz. Each one leans a little further (mean scaled across
 innovation 0.62 against 0.52 over the first 100 s of a 0.1 m/s drag,
 5 seeds, a check with `--out`), but nowhere near ten times further, and
 the CUSUM only gains what is above the 0.5 drift on each sample. Both
-the false alarm rate and the detection fall. The threshold was set for 10 Hz; lowering it to bring 1 Hz back
-to about 1/h would buy back some of the delay, and I have not done
-that yet.
+the false alarm rate and the detection fall.
+
+Setting a threshold for each rate so that its clean rate matches the
+10 Hz one (1.05/h on 500 calibration logs) gives 10.25 at 5 Hz and
+9.75 at 1 Hz (`gnss_rate_threshold.py`, clean rates on 500 test logs,
+attacks on the same 100 seeds as above):
+
+| GNSS rate | threshold | clean alarms/h | across 0.02 m/s | across 0.05 m/s | across 0.1 m/s | 5 m jump |
+|---|---|---|---|---|---|---|
+| 10 Hz | 10.5 | 1.08 | 0.34 (205 s) | 0.71 (58 s) | 0.98 (17 s) | 1.00 (0.3 s) |
+| 5 Hz | 10.25 | 1.14 | 0.31 (284 s) | 0.72 (55 s) | 0.99 (21 s) | 1.00 (0.6 s) |
+| 1 Hz | 9.75 | 1.27 | 0.32 (297 s) | 0.66 (152 s) | 0.97 (41 s) | 1.00 (3.0 s) |
+
+The 1 Hz delay on the 0.1 m/s drag only drops from 44 s to 41 s, so
+the threshold is not what holds 1 Hz back; the number of fixes is. The
+CLI keeps 10.5 at every rate, which gives about 0.6 false alarms an
+hour at 1 Hz, and `--threshold 9.75` brings that back to about one.
 
 ## Limits and what comes next
 

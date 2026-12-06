@@ -336,7 +336,8 @@ def build_parser():
         type=float,
         default=10.5,
         help="CUSUM threshold, 10.5 is about 1 false alarm an hour "
-        "with every sensor at 10 Hz (default 10.5)",
+        "with every sensor at 10 Hz and 0.6 with 1 Hz GNSS, where 9.75 "
+        "gives about 1 (default 10.5)",
     )
     d.add_argument(
         "--merge-gap-s",

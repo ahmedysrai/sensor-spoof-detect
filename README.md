@@ -96,6 +96,7 @@ python experiments/calibration_size.py  # about 8 min on 4 cores
 pip install -e ".[plot]"
 python experiments/detector_table.py    # about 6 min on 4 cores
 python experiments/gnss_rate.py         # about 4 min on 4 cores
+python experiments/gnss_rate_threshold.py  # about 27 min on 4 cores
 ```
 
 ## Check a log
@@ -143,4 +144,6 @@ simulate --gnss-hz 1` writes such a log. The start window then grows to
 false alarms (0.61/h against 0.97/h at 10 Hz) and slower detection: the
 0.1 m/s sideways drag is found on 0.96 of runs after a median 44 s,
 against 0.98 after 17 s at 10 Hz (`experiments/gnss_rate.py`, 100
-seeds). The numbers above all come from simulated logs.
+seeds). `--threshold 9.75` brings 1 Hz back to about one false alarm
+an hour but only cuts that delay to 41 s
+(`experiments/gnss_rate_threshold.py`). The numbers above all come from simulated logs.
