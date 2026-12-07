@@ -170,6 +170,7 @@ pip install -e ".[plot]"
 python experiments/detector_table.py    # about 6 min on 4 cores
 python experiments/gnss_rate.py         # about 4 min on 4 cores
 python experiments/gnss_rate_threshold.py  # about 27 min on 4 cores
+python experiments/drift_1hz.py         # about 8 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -388,6 +389,25 @@ The 1 Hz delay on the 0.1 m/s drag only drops from 44 s to 41 s, so
 the threshold is not what holds 1 Hz back; the number of fixes is. The
 CLI keeps 10.5 at every rate, which gives about 0.6 false alarms an
 hour at 1 Hz, and `--threshold 9.75` brings that back to about one.
+
+What does help is a smaller drift on the along and across columns,
+which keeps more of each fix's lean (speed and magnetometer stay at
+0.5). A smaller drift lets clean noise build up faster, so each drift
+gets its own threshold, set the same way on the 1 Hz calibration logs
+to the 1.05/h budget (`drift_1hz.py`, same test and attack seeds):
+
+| drift (along, across) | threshold | clean alarms/h | across 0.02 m/s | across 0.05 m/s | across 0.1 m/s | 5 m jump |
+|---|---|---|---|---|---|---|
+| 0.5 | 9.75 | 1.27 | 0.32 (297 s) | 0.66 (152 s) | 0.97 (41 s) | 1.00 (3.0 s) |
+| 0.35 | 11.0 | 0.94 | 0.45 (256 s) | 0.87 (92 s) | 0.99 (35 s) | 1.00 (3.0 s) |
+| 0.25 | 13.5 | 1.03 | 0.49 (213 s) | 0.94 (73 s) | 1.00 (34.5 s) | 1.00 (4.0 s) |
+
+At drift 0.25 the 0.05 m/s drag is found on 0.94 of runs instead of
+0.66, after 73 s instead of 152 s, and both new rows hold the budget on
+the test logs. The 0.1 m/s delay moves less (41 s to 35 s), and the
+jump takes a second longer because the higher threshold needs more
+fixes when each one leans far. The drift is not exposed in the CLI per
+column yet; `--drift` still sets every column.
 
 ## Limits and what comes next
 

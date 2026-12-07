@@ -925,3 +925,42 @@ Next: what would help 1 Hz is a smaller drift on the along and across
 columns, since each fix leans further than a 10 Hz one; try 0.25 and
 0.35 with thresholds set the same way.
 
+
+## 2026-12-07
+
+Smaller CUSUM drift on the along and across columns at 1 Hz.
+`cusum` now takes a drift per column. experiments/drift_1hz.py keeps
+0.5 on speed and magnetometer and tries 0.5, 0.35 and 0.25 on the two
+position columns. Budget as on 12-06 (10 Hz, drift 0.5, threshold 10.5
+on calibration seeds 2000-2499): 1.05/h. Lowest threshold on a 0.25
+grid within it, per drift, on 1 Hz logs from the same seeds.
+
+```
+drift | threshold | clean/h | drag-across 0.02 | 0.05 | 0.1 | jump 5
+ 0.50 |      9.75 |    1.27 | 0.32 (296.6) | 0.66 (152.0) | 0.97 (41.0) | 1.00 (3.0)
+ 0.35 |     11.00 |    0.94 | 0.45 (256.0) | 0.87 (92.0) | 0.99 (35.0) | 1.00 (3.0)
+ 0.25 |     13.50 |    1.03 | 0.49 (213.0) | 0.94 (73.0) | 1.00 (34.5) | 1.00 (4.0)
+```
+
+Calibration rates at the chosen thresholds: 1.03, 0.85, 0.99 per hour.
+The drift 0.5 row matches gnss_rate_threshold.py exactly, which checks
+that the same logs are used. Before the full run, the one-pass CUSUM
+over all thresholds in the script was compared with spoofdet.cusum on
+three logs (1 Hz clean, 1 Hz drag, 10 Hz clean) at three thresholds
+each; the alarms were identical.
+
+This is what the threshold change on 12-06 did not do: 0.05 m/s goes
+from 0.66 to 0.94 of runs and the median delay halves. 0.1 m/s gains
+less (41 s to 35 s); it was already found on almost every run. The jump is 1 s slower at 0.25,
+since it is over after a few large fixes and the threshold is now 13.5
+instead of 9.75. The 0.02 m/s fractions are now above what false alarms
+alone give (about 0.14).
+
+The curve is steep at 0.25 too (1.26/h at 13.25, 0.99/h at 13.5 on
+calibration), so the test rate depends on the grid step; here it held.
+
+Running all 57 thresholds in one pass made this 8 min on 4 cores, most
+of it the filter.
+
+Not done: the same drift change at 10 Hz, and a CLI option for the
+position drift.

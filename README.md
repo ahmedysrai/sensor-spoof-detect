@@ -97,6 +97,7 @@ pip install -e ".[plot]"
 python experiments/detector_table.py    # about 6 min on 4 cores
 python experiments/gnss_rate.py         # about 4 min on 4 cores
 python experiments/gnss_rate_threshold.py  # about 27 min on 4 cores
+python experiments/drift_1hz.py         # about 8 min on 4 cores
 ```
 
 ## Check a log
@@ -146,4 +147,8 @@ false alarms (0.61/h against 0.97/h at 10 Hz) and slower detection: the
 against 0.98 after 17 s at 10 Hz (`experiments/gnss_rate.py`, 100
 seeds). `--threshold 9.75` brings 1 Hz back to about one false alarm
 an hour but only cuts that delay to 41 s
-(`experiments/gnss_rate_threshold.py`). The numbers above all come from simulated logs.
+(`experiments/gnss_rate_threshold.py`). A smaller CUSUM drift on the
+position columns does more: at drift 0.25 with threshold 13.5, still
+about one false alarm an hour, 1 Hz finds the 0.05 m/s drag on 0.94 of
+runs after 73 s, against 0.66 after 152 s at drift 0.5
+(`experiments/drift_1hz.py`). The numbers above all come from simulated logs.
