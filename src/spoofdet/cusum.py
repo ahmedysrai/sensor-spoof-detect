@@ -20,6 +20,7 @@ import numpy as np
 def cusum(y, drift=0.5, threshold=10.0):
     """Two-sided CUSUM over each column of y, (n,) or (n, m).
 
+    `drift` is one value for every column or one value per column.
     NaN samples (filter not started yet) leave the statistics unchanged.
     Returns the alarms, a bool array shaped like y that is True on the steps
     where a column's upper or lower statistic crossed `threshold`, and the
@@ -31,12 +32,13 @@ def cusum(y, drift=0.5, threshold=10.0):
     y = y.reshape(len(y), -1)
     g_hi = np.zeros(y.shape[1])
     g_lo = np.zeros(y.shape[1])
+    drift = np.broadcast_to(np.asarray(drift, dtype=float), g_hi.shape)
     alarms = np.zeros(y.shape, dtype=bool)
     stat = np.zeros(y.shape)
     for k, yk in enumerate(y):
         ok = ~np.isnan(yk)
-        g_hi[ok] = np.maximum(0.0, g_hi[ok] + yk[ok] - drift)
-        g_lo[ok] = np.maximum(0.0, g_lo[ok] - yk[ok] - drift)
+        g_hi[ok] = np.maximum(0.0, g_hi[ok] + yk[ok] - drift[ok])
+        g_lo[ok] = np.maximum(0.0, g_lo[ok] - yk[ok] - drift[ok])
         stat[k] = np.where(g_hi >= g_lo, g_hi, -g_lo)
         alarms[k] = (g_hi > threshold) | (g_lo > threshold)
         g_hi[alarms[k]] = 0.0
