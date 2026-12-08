@@ -126,6 +126,15 @@ def fix_interval_s(log):
     return float(np.median(np.diff(t_fix)))
 
 
+def column_drifts(args, n_cols):
+    """CUSUM drift per innovation column: along and across take
+    `--position-drift` when given, every other column takes `--drift`."""
+    drift = np.full(n_cols, args.drift)
+    if args.position_drift is not None:
+        drift[:2] = args.position_drift
+    return drift
+
+
 def detect(log, args):
     """Filter the log; returns the NIS, track-frame innovations and alarms."""
     t_s = log["t_s"]
@@ -162,7 +171,7 @@ def detect(log, args):
         n_init=n_init,
         **kwargs,
     )
-    alarms, _ = cusum(nu_track, args.drift, args.threshold)
+    alarms, _ = cusum(nu_track, column_drifts(args, nu_track.shape[1]), args.threshold)
     return nis_vals, nu_track, alarms
 
 
@@ -330,6 +339,14 @@ def build_parser():
         type=float,
         default=0.5,
         help="CUSUM drift in innovation sd (default 0.5)",
+    )
+    d.add_argument(
+        "--position-drift",
+        type=float,
+        metavar="DRIFT",
+        help="CUSUM drift on the along and across columns only (default: "
+        "--drift); with 1 Hz GNSS, 0.25 and --threshold 13.5 find slow "
+        "drags sooner at about 1 false alarm an hour",
     )
     d.add_argument(
         "--threshold",

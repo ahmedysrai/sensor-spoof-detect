@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from spoofdet.cli import alarm_intervals, main, read_log
+from spoofdet.cli import alarm_intervals, build_parser, column_drifts, main, read_log
 
 HEADER = "t_s,east_m,north_m,speed_mps,yaw_rate_radps"
 
@@ -138,3 +138,23 @@ def test_detect_finds_sideways_drag_with_one_hz_fixes(tmp_path, capsys):
 def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):
     assert main(["simulate", str(tmp_path / "a.csv"), "--gnss-hz", "3"]) == 2
     assert "does not divide" in capsys.readouterr().err
+
+
+def test_position_drift_sets_only_along_and_across():
+    args = build_parser().parse_args(["detect", "a.csv", "--drift", "0.6"])
+    np.testing.assert_array_equal(column_drifts(args, 4), [0.6, 0.6, 0.6, 0.6])
+    args = build_parser().parse_args(["detect", "a.csv", "--position-drift", "0.25"])
+    np.testing.assert_array_equal(column_drifts(args, 3), [0.25, 0.25, 0.5])
+
+
+def test_position_drift_finds_slow_drag_that_default_misses(tmp_path, capsys):
+    log = str(tmp_path / "log.csv")
+    common = ["--duration-s", "300", "--seed", "1", "--gnss-hz", "1"]
+    small = ["--position-drift", "0.25", "--threshold", "13.5"]
+    main(["simulate", log, *common])
+    assert main(["detect", log, *small]) == 0
+    main(["simulate", log, *common, "--attack", "drag-across", "--size", "0.05"])
+    assert main(["detect", log]) == 0
+    capsys.readouterr()
+    assert main(["detect", log, *small]) == 1
+    assert "(across 1)" in capsys.readouterr().out.splitlines()[1]
