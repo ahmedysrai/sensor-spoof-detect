@@ -151,4 +151,5 @@ an hour but only cuts that delay to 41 s
 position columns does more: at drift 0.25 with threshold 13.5, still
 about one false alarm an hour, 1 Hz finds the 0.05 m/s drag on 0.94 of
 runs after 73 s, against 0.66 after 152 s at drift 0.5
-(`experiments/drift_1hz.py`). The numbers above all come from simulated logs.
+(`experiments/drift_1hz.py`); `--position-drift 0.25 --threshold 13.5`
+sets that up. The numbers above all come from simulated logs.

@@ -406,8 +406,9 @@ At drift 0.25 the 0.05 m/s drag is found on 0.94 of runs instead of
 0.66, after 73 s instead of 152 s, and both new rows hold the budget on
 the test logs. The 0.1 m/s delay moves less (41 s to 35 s), and the
 jump takes a second longer because the higher threshold needs more
-fixes when each one leans far. The drift is not exposed in the CLI per
-column yet; `--drift` still sets every column.
+fixes when each one leans far. `spoofdet detect --position-drift 0.25
+--threshold 13.5` runs the bottom row on a log; without the option the
+along and across columns take `--drift` like the others.
 
 ## Limits and what comes next
 
