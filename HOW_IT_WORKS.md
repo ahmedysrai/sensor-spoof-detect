@@ -171,6 +171,7 @@ python experiments/detector_table.py    # about 6 min on 4 cores
 python experiments/gnss_rate.py         # about 4 min on 4 cores
 python experiments/gnss_rate_threshold.py  # about 27 min on 4 cores
 python experiments/drift_1hz.py         # about 8 min on 4 cores
+python experiments/drift_10hz.py        # about 5 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -409,6 +410,25 @@ jump takes a second longer because the higher threshold needs more
 fixes when each one leans far. `spoofdet detect --position-drift 0.25
 --threshold 13.5` runs the bottom row on a log; without the option the
 along and across columns take `--drift` like the others.
+
+The same change at 10 Hz, with thresholds set on the 10 Hz calibration
+logs to the same budget (`drift_10hz.py`):
+
+| drift (along, across) | threshold | clean alarms/h | across 0.02 m/s | across 0.05 m/s | across 0.1 m/s | 5 m jump |
+|---|---|---|---|---|---|---|
+| 0.5 | 10.5 | 1.08 | 0.34 (205 s) | 0.71 (58 s) | 0.98 (17 s) | 1.00 (0.3 s) |
+| 0.35 | 13.75 | 1.13 | 0.50 (265 s) | 0.89 (32 s) | 0.99 (13 s) | 1.00 (0.4 s) |
+| 0.25 | 18.25 | 1.13 | 0.59 (208 s) | 0.98 (26 s) | 1.00 (13 s) | 1.00 (0.5 s) |
+
+It helps at 10 Hz as well: the 0.05 m/s drag goes from 0.71 of runs
+after 58 s to 0.98 after 26 s, and 0.1 m/s from 17 s to 13 s. The
+threshold has to rise further than at 1 Hz (18.25 against 13.5),
+because ten times as many clean position samples an hour each add a
+little more above the lower drift. Both new rows come out at 1.13/h on
+the test logs, a little over the 1.05/h budget they were set to. The
+jump is still found within half a second. The 0.02 m/s median at drift
+0.35 is later than at 0.5 because the runs it adds are found late.
+`--position-drift 0.25 --threshold 18.25` runs the bottom row.
 
 ## Limits and what comes next
 

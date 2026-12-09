@@ -964,3 +964,34 @@ of it the filter.
 
 Not done: the same drift change at 10 Hz, and a CLI option for the
 position drift.
+
+## 2026-12-09
+
+The position-column drift from 12-07, at 10 Hz. experiments/drift_10hz.py
+reuses drift_1hz.py with 10 Hz logs: same budget (1.05/h, drift 0.5 at
+threshold 10.5 on calibration seeds 2000-2499), same grid, test and
+attack seeds.
+
+```
+drift | threshold | clean/h | drag-across 0.02 | 0.05 | 0.1 | jump 5
+ 0.50 |     10.50 |    1.08 | 0.34 (204.7) | 0.71 (58.4) | 0.98 (16.7) | 1.00 (0.3)
+ 0.35 |     13.75 |    1.13 | 0.50 (264.8) | 0.89 (32.4) | 0.99 (13.1) | 1.00 (0.4)
+ 0.25 |     18.25 |    1.13 | 0.59 (207.6) | 0.98 (25.8) | 1.00 (12.7) | 1.00 (0.5)
+```
+
+Calibration rates at the chosen thresholds: 1.05, 1.04, 1.00 per hour.
+The drift 0.5 row picks 10.5 and matches the 10 Hz row of
+gnss_rate_threshold.py exactly. Run twice, same table, 5.3 min on 4
+cores.
+
+The smaller drift helps at 10 Hz too: 0.05 m/s from 0.71 after 58 s to
+0.98 after 26 s. The threshold moves much more than at 1 Hz (10.5 to
+18.25, against 9.75 to 13.5), since there are ten times as many
+position samples an hour for clean noise to build on. Both new rows
+are 1.13/h on test, a little over budget; at 1 Hz they held. The curve
+at 0.25 is steep again (1.14/h at 18.0, 1.00/h at 18.25 on
+calibration).
+
+So drift 0.25 on the position columns beats the current defaults at
+both rates, with a threshold that depends on the rate. The CLI still
+defaults to drift 0.5 and threshold 10.5 everywhere.
