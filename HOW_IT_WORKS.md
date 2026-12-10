@@ -172,6 +172,7 @@ python experiments/gnss_rate.py         # about 4 min on 4 cores
 python experiments/gnss_rate_threshold.py  # about 27 min on 4 cores
 python experiments/drift_1hz.py         # about 8 min on 4 cores
 python experiments/drift_10hz.py        # about 5 min on 4 cores
+python experiments/drift_5hz.py         # about 8 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -429,6 +430,21 @@ the test logs, a little over the 1.05/h budget they were set to. The
 jump is still found within half a second. The 0.02 m/s median at drift
 0.35 is later than at 0.5 because the runs it adds are found late.
 `--position-drift 0.25 --threshold 18.25` runs the bottom row.
+
+At 5 Hz (`drift_5hz.py`, budget from the 10 Hz calibration logs as at
+1 Hz):
+
+| drift (along, across) | threshold | clean alarms/h | across 0.02 m/s | across 0.05 m/s | across 0.1 m/s | 5 m jump |
+|---|---|---|---|---|---|---|
+| 0.5 | 10.25 | 1.14 | 0.31 (284 s) | 0.72 (55 s) | 0.99 (21 s) | 1.00 (0.6 s) |
+| 0.35 | 12.75 | 1.10 | 0.45 (225 s) | 0.90 (35 s) | 1.00 (17 s) | 1.00 (0.8 s) |
+| 0.25 | 17.0 | 1.08 | 0.51 (222 s) | 0.97 (31 s) | 1.00 (17 s) | 1.00 (1.0 s) |
+
+The gain is the same as at the other rates. With drift 0.25 the
+threshold that holds the budget is 13.5, 17.0 and 18.25 at 1, 5 and
+10 Hz, so 5 Hz is much nearer 10 Hz than a straight line in rate would
+put it; a rate-dependent default would need a table, not a linear
+interpolation.
 
 ## Limits and what comes next
 

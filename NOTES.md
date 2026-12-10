@@ -995,3 +995,38 @@ calibration).
 So drift 0.25 on the position columns beats the current defaults at
 both rates, with a threshold that depends on the rate. The CLI still
 defaults to drift 0.5 and threshold 10.5 everywhere.
+
+## 2026-12-10
+
+The same drift sweep at 5 Hz, so a rate-dependent default has a measured
+threshold in the middle instead of an interpolated one.
+experiments/drift_5hz.py takes the budget from 10 Hz logs as
+drift_1hz.py does (1.05/h, drift 0.5 at threshold 10.5 on calibration
+seeds 2000-2499) and sets each drift's threshold on 5 Hz logs from the
+same seeds. Same grid, test and attack seeds.
+
+```
+drift | threshold | clean/h | drag-across 0.02 | 0.05 | 0.1 | jump 5
+ 0.50 |     10.25 |    1.14 | 0.31 (283.6) | 0.72 (55.4) | 0.99 (21.0) | 1.00 (0.6)
+ 0.35 |     12.75 |    1.10 | 0.45 (224.6) | 0.90 (34.7) | 1.00 (17.3) | 1.00 (0.8)
+ 0.25 |     17.00 |    1.08 | 0.51 (222.4) | 0.97 (31.4) | 1.00 (16.7) | 1.00 (1.0)
+```
+
+Calibration rates at the chosen thresholds: 0.90, 0.88, 0.98 per hour.
+The drift 0.5 row picks 10.25 and matches the 5 Hz, 10.25 row of
+gnss_rate_threshold.py exactly. Run twice, same table, 8.2 min on 4
+cores.
+
+Same picture as at the other two rates: drift 0.25 takes the 0.05 m/s
+drag from 0.72 of runs after 55 s to 0.97 after 31 s, and 0.1 m/s from
+21 s to 17 s, with the jump found within a second. Both new rows are a
+little over budget on test (1.10, 1.08), as at 10 Hz.
+
+The drift 0.25 thresholds are now 13.5, 17.0 and 18.25 at 1, 5 and
+10 Hz. 5 Hz sits much closer to 10 Hz than a straight line in rate
+would put it (about 15.6), so a default would want a table by rate
+rather than a linear interpolation. With three points I would not fit
+a curve; a log seen at another rate would need its own calibration.
+
+Not done: changing the CLI default (question for ahmed in the run notes
+since 12-09).

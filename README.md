@@ -99,6 +99,7 @@ python experiments/gnss_rate.py         # about 4 min on 4 cores
 python experiments/gnss_rate_threshold.py  # about 27 min on 4 cores
 python experiments/drift_1hz.py         # about 8 min on 4 cores
 python experiments/drift_10hz.py        # about 5 min on 4 cores
+python experiments/drift_5hz.py         # about 8 min on 4 cores
 ```
 
 ## Check a log
@@ -155,5 +156,7 @@ runs after 73 s, against 0.66 after 152 s at drift 0.5
 (`experiments/drift_1hz.py`); `--position-drift 0.25 --threshold 13.5`
 sets that up. At 10 Hz the same drift needs threshold 18.25 and finds
 the 0.05 m/s drag on 0.98 of runs after 26 s, against 0.71 after 58 s
-with the defaults (`experiments/drift_10hz.py`). The numbers above all
+with the defaults (`experiments/drift_10hz.py`), and at 5 Hz it needs
+17.0 and finds it on 0.97 of runs after 31 s, against 0.72 after 55 s
+(`experiments/drift_5hz.py`). The numbers above all
 come from simulated logs.
