@@ -119,12 +119,13 @@ independent and ignores their correlation in $S$.
 Everything is simulated, and in several places the generator is kinder
 than a real vehicle would be.
 
-- GNSS noise is white, 1.5 m per axis, independent every 0.1 s. That
-  number is an assumption, not yet from a receiver datasheet. Real GNSS
-  error is correlated over seconds to minutes (multipath, the
+- GNSS noise is white, 1.5 m per axis, independent every 0.1 s, in every
+  result except the last table below. The u-blox NEO-M8 data sheet
+  (UBX-15031086 R14, table 1) gives 2.5 m CEP, which is 2.12 m per axis.
+  Real GNSS error is correlated over seconds to minutes (multipath, the
   atmosphere), and correlated error looks much more like a slow drag than
-  white noise does. I think this is the assumption that flatters the
-  detector most.
+  white noise does. The last table shows this is the assumption that
+  flatters the detector most, by a wide margin.
 - The filter is told the exact noise model the generator used, for every
   sensor. There is no model mismatch, apart from the deliberate cases
   below.
@@ -173,6 +174,7 @@ python experiments/gnss_rate_threshold.py  # about 27 min on 4 cores
 python experiments/drift_1hz.py         # about 8 min on 4 cores
 python experiments/drift_10hz.py        # about 5 min on 4 cores
 python experiments/drift_5hz.py         # about 8 min on 4 cores
+python experiments/gnss_correlated.py   # about 6 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -446,6 +448,35 @@ threshold that holds the budget is 13.5, 17.0 and 18.25 at 1, 5 and
 put it; a rate-dependent default would need a table, not a linear
 interpolation.
 
+### Time-correlated GNSS error
+
+`gnss_correlated.py` gives the simulated receiver the data sheet's
+total, 2.12 m per axis, first as white noise and then as 0.5 m white
+plus 2.06 m of first-order Gauss-Markov error with a correlation time of
+10, 60 or 300 s. The split and the times are my assumptions; the data
+sheet gives neither. `spoofdet detect` runs with its defaults and
+`--gnss-std` set to the total, so the filter knows how large the error
+is but still treats it as white. 10 Hz, 100 seeds of 600 s, attacks
+from 60 s.
+
+| GNSS error | clean alarms/h | across 0.05 m/s | across 0.1 m/s | 5 m jump |
+|---|---|---|---|---|
+| white 1.5 m | 0.97 | 0.71 (58 s) | 0.98 (17 s) | 1.00 (0.3 s) |
+| white 2.12 m | 1.03 | 0.64 (125 s) | 0.97 (25 s) | 1.00 (0.5 s) |
+| 2.12 m, 10 s correlated | 1631 | 1.00 (1.8 s) | 1.00 (1.9 s) | 1.00 (0.5 s) |
+| 2.12 m, 60 s correlated | 756 | 1.00 (10 s) | 1.00 (9.9 s) | 1.00 (0.6 s) |
+| 2.12 m, 300 s correlated | 92 | 0.98 (77 s) | 1.00 (31 s) | 1.00 (0.6 s) |
+
+The larger white error costs some delay and keeps the alarm rate. The
+correlated error breaks the detector: hundreds to over a thousand
+alarms an hour on clean logs, nearly all on the along and across
+columns, so the "found" figures in those rows mean nothing. A wander
+of 2 m over a minute is a drag of a few cm/s, the size of the attacks
+the CUSUM was tuned to find. The filter has to model the wander
+(a Gauss-Markov GNSS error state per axis) before the CUSUM can tell it
+from an attack, and how well that can work depends on the correlation
+time, which needs real receiver logs to pin down.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -475,8 +506,8 @@ interpolation.
   means, and the Gaussian would have to be refitted on its own clean
   logs. The logistic model has only seen drags to the left and is kept
   as the baseline that lost.
-- Still to come from the scope: cited u-blox M8 GNSS noise in place of
-  the assumed 1.5 m, wheel slip and LiDAR. The `spoofdet` command (README) runs the
+- Still to come from the scope: GNSS error states in the filter for
+  time-correlated error (above), wheel slip and LiDAR. The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and
   magnetometer cells left empty between readings. Its CUSUM threshold
   is the 10 Hz one whatever the GNSS rate, and wheel speed and gyro still

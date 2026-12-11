@@ -1030,3 +1030,46 @@ a curve; a log seen at another rate would need its own calibration.
 
 Not done: changing the CLI default (question for ahmed in the run notes
 since 12-09).
+
+## 2026-12-11
+
+Cited GNSS noise and time-correlated GNSS error. NEO-M8 data sheet
+UBX-15031086 R14 (30 Sep 2025), table 1: horizontal position accuracy
+2.5 m CEP for GPS and GLONASS (2.0 m with SBAS), footnote "CEP, 50%,
+24 hours static, -130 dBm, > 6 SVs"; velocity accuracy 0.05 m/s. For a
+circular Gaussian CEP = 1.1774 sd, so 2.12 m per axis. A 24 h static
+figure mixes all the slow error in, and the sheet says nothing about
+how fast it moves.
+
+sim.gnss_correlated_error adds a first-order Gauss-Markov term per
+axis, started from its stationary distribution. `spoofdet simulate`
+draws it after the other sensors, so default logs are unchanged (byte
+compare against the old code on seed 3, clean and drag-across, 5 Hz).
+
+experiments/gnss_correlated.py, 10 Hz, seeds 0-99, 600 s, detect
+defaults with --gnss-std set to the total:
+
+```
+noise      | clean alarms/h | by column | drag-across 0.05 | 0.1 | jump 5
+white 1.5  |    0.97 | along 3 across 4 speed 8 heading 1 | 0.71 (58.4) | 0.98 (16.7) | 1.00 (0.3)
+white 2.12 |    1.03 | along 3 across 5 speed 8 heading 1 | 0.64 (125.2) | 0.97 (24.8) | 1.00 (0.5)
+GM 10 s    | 1631.10 | along 14137 across 13072 speed 8 heading 38 | 1.00 (1.8) | 1.00 (1.9) | 1.00 (0.5)
+GM 60 s    |  755.82 | along 6894 across 5621 speed 8 heading 45 | 1.00 (10.0) | 1.00 (9.9) | 1.00 (0.6)
+GM 300 s   |   92.34 | along 950 across 559 speed 8 heading 9 | 0.98 (76.9) | 1.00 (31.2) | 1.00 (0.6)
+```
+
+GM rows are 0.5 m white plus 2.06 m correlated. The white 1.5 row is
+the 10 Hz row of gnss_rate.py exactly. 6.2 min on 4 cores.
+
+White 2.12 m is harmless apart from delay (0.05 m/s: 58 s -> 125 s).
+Correlated error is not: the position columns alarm all the time, and
+the attack columns are meaningless with that many clean alarms. Even
+at 300 s, where the error barely moves in a minute, it is 92/h. I
+expected trouble but not this much; the CUSUM sums exactly the slow,
+one-sided innovations a wandering error produces, since the filter
+told it the error was white.
+
+Next: a Gauss-Markov GNSS error state per axis in the filter (two more
+states, same tau as the generator to start with, then mismatched), and
+see what is left of the drag detection, since a slow attacker can hide
+in a modelled wander.
