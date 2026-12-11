@@ -12,6 +12,7 @@ from spoofdet.kf import (
 )
 from spoofdet.nis import nis_threshold
 from spoofdet.sim import (
+    Trajectory,
     gnss_fixes,
     gyro_yaw_rate,
     magnetometer,
@@ -480,3 +481,38 @@ def test_fix_with_one_axis_missing_is_dropped_whole(rng):
     )
     assert np.isnan(y[120, :2]).all() and np.isfinite(y[120, 2])
     assert np.isfinite(nis_vals[120])
+
+
+def _still(n_steps, dt_s=DT_S):
+    t_s = np.arange(n_steps) * dt_s
+    return Trajectory(t_s, np.zeros((n_steps, 2)), np.zeros((n_steps, 2)))
+
+
+def test_correlated_gnss_error_has_its_sd_and_correlation_time(rng):
+    # 2 s correlation time at 0.1 s steps: lag 1 correlation exp(-0.05),
+    # lag 20 exp(-1). About 2 x 2500 independent stretches, so the sample
+    # correlations are within about 0.03
+    err = gnss_fixes(rng, _still(100_000), 0.0, 2.0, 2.0)
+    assert err.std(axis=0) == pytest.approx([2.0, 2.0], rel=0.06)
+    for lag in (1, 20):
+        r = [np.corrcoef(e[:-lag], e[lag:])[0, 1] for e in err.T]
+        assert r == pytest.approx([np.exp(-lag * DT_S / 2.0)] * 2, abs=0.04)
+
+
+def test_correlated_gnss_error_starts_stationary():
+    first = np.array(
+        [
+            gnss_fixes(np.random.default_rng(s), _still(3), 0.0, 2.0, 60.0)[0]
+            for s in range(2000)
+        ]
+    )
+    assert first.std(axis=0) == pytest.approx([2.0, 2.0], rel=0.06)
+
+
+def test_no_correlated_gnss_error_keeps_the_white_draws():
+    # the later sensors in a simulated log must see the same random stream
+    traj = _still(50)
+    rng_a, rng_b = np.random.default_rng(7), np.random.default_rng(7)
+    fixes = gnss_fixes(rng_a, traj, 1.5, 0.0, 30.0)
+    np.testing.assert_array_equal(fixes, rng_b.normal(0.0, 1.5, size=(50, 2)))
+    assert rng_a.normal() == rng_b.normal()

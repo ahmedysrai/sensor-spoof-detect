@@ -158,3 +158,18 @@ def test_position_drift_finds_slow_drag_that_default_misses(tmp_path, capsys):
     capsys.readouterr()
     assert main(["detect", log, *small]) == 1
     assert "(across 1)" in capsys.readouterr().out.splitlines()[1]
+
+
+def test_simulate_adds_correlated_gnss_error_to_the_fixes_only(tmp_path):
+    a, b = str(tmp_path / "a.csv"), str(tmp_path / "b.csv")
+    common = ["--duration-s", "60", "--seed", "4"]
+    main(["simulate", a, *common])
+    main(["simulate", b, *common, "--gnss-corr-std", "2", "--gnss-corr-time-s", "30"])
+    la, lb = read_log(a), read_log(b)
+    # the same white draws, so the difference is the slow error alone:
+    # correlation exp(-0.1 / 30) between rows
+    diff = lb["east_m"] - la["east_m"]
+    assert np.std(diff) > 0.3
+    assert np.corrcoef(diff[:-1], diff[1:])[0, 1] > 0.95
+    for col in ("t_s", "speed_mps", "yaw_rate_radps", "mag_fwd_ut"):
+        np.testing.assert_array_equal(la[col], lb[col])

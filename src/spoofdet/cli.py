@@ -25,6 +25,7 @@ from spoofdet.attacks import drag_across_track, drag_off, jump
 from spoofdet.cusum import cusum
 from spoofdet.kf import mag_heading, run_gnss_odo_gyro_filter
 from spoofdet.sim import (
+    gnss_correlated_error,
     gnss_fixes,
     gyro_yaw_rate,
     magnetometer,
@@ -213,7 +214,7 @@ def cmd_simulate(args):
     rng = np.random.default_rng(args.seed)
     dt_s = 0.1
     traj = simulate_trajectory(rng, round(args.duration_s / dt_s), dt_s)
-    z = gnss_fixes(rng, traj)
+    z = gnss_fixes(rng, traj, args.gnss_std)
     every = round(1.0 / (args.gnss_hz * dt_s))
     if every < 1 or abs(every * args.gnss_hz * dt_s - 1.0) > 1e-9:
         print(
@@ -221,6 +222,15 @@ def cmd_simulate(args):
             file=sys.stderr,
         )
         return 2
+    speed = wheel_speed(rng, traj)
+    yaw_rate = gyro_yaw_rate(rng, traj, bias_radps=np.deg2rad(args.gyro_offset_dps))
+    if not args.no_mag:
+        mag = magnetometer(rng, traj, offset_ut=(args.hard_iron_ut, 0.0))
+    # drawn last, so the other sensors match a log without it
+    if args.gnss_corr_std > 0:
+        z += gnss_correlated_error(
+            rng, traj.t_s, args.gnss_corr_std, args.gnss_corr_time_s
+        )
     if args.attack == "jump":
         z = jump(z, traj.t_s, args.attack_start_s, (args.size, 0.0))
     elif args.attack == "drag":
@@ -228,11 +238,9 @@ def cmd_simulate(args):
     elif args.attack == "drag-across":
         z = drag_across_track(z, traj.t_s, args.attack_start_s, args.size, traj.vel_mps)
     z[np.arange(len(z)) % every != 0] = np.nan
-    cols = [traj.t_s, z[:, 0], z[:, 1], wheel_speed(rng, traj)]
-    cols.append(gyro_yaw_rate(rng, traj, bias_radps=np.deg2rad(args.gyro_offset_dps)))
+    cols = [traj.t_s, z[:, 0], z[:, 1], speed, yaw_rate]
     names = list(REQUIRED)
     if not args.no_mag:
-        mag = magnetometer(rng, traj, offset_ut=(args.hard_iron_ut, 0.0))
         cols += [mag[:, 0], mag[:, 1]]
         names += MAG
     rows = np.column_stack(cols)
@@ -382,6 +390,28 @@ def build_parser():
         metavar="HZ",
         help="GNSS fix rate, a divisor of 10 Hz; rows between fixes get empty "
         "GNSS cells (default 10)",
+    )
+    s.add_argument(
+        "--gnss-std",
+        type=float,
+        default=1.5,
+        metavar="M",
+        help="white GNSS error sd per axis in m (default 1.5)",
+    )
+    s.add_argument(
+        "--gnss-corr-std",
+        type=float,
+        default=0.0,
+        metavar="M",
+        help="sd per axis of a time-correlated (Gauss-Markov) GNSS error in m, "
+        "added to the white part (default 0)",
+    )
+    s.add_argument(
+        "--gnss-corr-time-s",
+        type=float,
+        default=60.0,
+        metavar="S",
+        help="correlation time of that error in s (default 60)",
     )
     s.add_argument(
         "--attack",

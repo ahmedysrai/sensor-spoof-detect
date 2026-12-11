@@ -2,9 +2,9 @@
 
 The motion model is a near-constant-velocity random walk: white acceleration
 noise of `accel_std_mps2` per axis, held over each step. GNSS fixes are the
-true position plus independent Gaussian noise of `gnss_std_m` per axis. Both
-values are assumptions for the crude version; datasheet-based models replace
-them later.
+true position plus independent Gaussian noise of `gnss_std_m` per axis, with
+an optional time-correlated part (see `gnss_fixes`). The acceleration noise
+is an assumption.
 """
 
 from dataclasses import dataclass
@@ -34,9 +34,43 @@ def simulate_trajectory(
     return Trajectory(t_s, pos, vel)
 
 
-def gnss_fixes(rng, traj, gnss_std_m=1.5):
-    """Noisy GNSS position fixes, one per trajectory sample, (n, 2) in m."""
-    return traj.pos_m + rng.normal(0.0, gnss_std_m, size=traj.pos_m.shape)
+def gnss_fixes(rng, traj, gnss_std_m=1.5, corr_std_m=0.0, corr_time_s=60.0):
+    """Noisy GNSS position fixes, one per trajectory sample, (n, 2) in m.
+
+    The error per axis is white noise of `gnss_std_m` plus, when
+    `corr_std_m` > 0, a first-order Gauss-Markov term: stationary sd
+    `corr_std_m` and correlation time `corr_time_s`, so its correlation
+    between fixes dt apart is exp(-dt / corr_time_s). It starts from its
+    stationary distribution. With `corr_std_m` = 0 no extra random numbers
+    are drawn, so the fixes match the white-only model draw for draw.
+
+    For scale: the u-blox NEO-M8 data sheet (UBX-15031086, R14, table 1)
+    gives a horizontal accuracy of 2.5 m CEP for GPS and GLONASS without
+    SBAS, measured as 50 % over 24 h static at -130 dBm with more than 6
+    satellites. For a circular Gaussian error CEP = 1.1774 sd, so that is
+    2.12 m per axis in total, sqrt(gnss_std_m**2 + corr_std_m**2). The
+    sheet does not split the error into white and correlated parts or give
+    a correlation time; both are assumptions here.
+    """
+    err = rng.normal(0.0, gnss_std_m, size=traj.pos_m.shape)
+    if corr_std_m > 0:
+        err += gnss_correlated_error(rng, traj.t_s, corr_std_m, corr_time_s)
+    return traj.pos_m + err
+
+
+def gnss_correlated_error(rng, t_s, corr_std_m, corr_time_s):
+    """First-order Gauss-Markov error per axis, (n, 2) in m (see gnss_fixes).
+
+    Starts from its stationary distribution, sd `corr_std_m`.
+    """
+    a = np.exp(-(t_s[1] - t_s[0]) / corr_time_s)
+    w = rng.normal(0.0, corr_std_m, size=(len(t_s), 2))
+    w[1:] *= np.sqrt(1.0 - a * a)
+    err = np.empty_like(w)
+    err[0] = w[0]
+    for k in range(1, len(w)):
+        err[k] = a * err[k - 1] + w[k]
+    return err
 
 
 def wheel_speed(rng, traj, speed_std_mps=0.05):
