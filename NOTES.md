@@ -1073,3 +1073,63 @@ Next: a Gauss-Markov GNSS error state per axis in the filter (two more
 states, same tau as the generator to start with, then mismatched), and
 see what is left of the drag detection, since a slow attacker can hide
 in a modelled wander.
+
+## 2026-12-12
+
+GNSS error states in the gyro filter. run_gnss_odo_gyro_filter takes
+gnss_corr_std_m and gnss_corr_time_s and appends [e, n] of the slow
+error, propagated with a = exp(-dt / tau) and process noise
+sd^2 (1 - a^2), the same model as the simulator. gnss_std_m is then the
+white part only. The start fit reads position plus error, so the start
+covariance has the two anticorrelated (pos var white^2 + corr^2, error
+var corr^2, cross -corr^2). Dropping the cross term only shows in the
+first step or two (start innovation sd over 40 seeds 0.86 against
+0.94), so no test catches it; kept because it is the right prior.
+
+First check, 10 seeds, 600 s, 0.5 m white plus 2.06 m: clean CUSUM
+alarms went from hundreds an hour to a handful in 17 h (tau 10, 60 and
+300 s, matched), mean NIS 3.97 for 4 dof.
+
+`spoofdet detect` gets --gnss-corr-std and --gnss-corr-time-s.
+
+experiments/gnss_error_states.py, 10 Hz, seeds 0-99, 600 s, attacks
+from 60 s, detect defaults otherwise:
+
+```
+data / filter tau | clean alarms/h | by column | drag-across 0.05 | 0.1 | jump 5
+white ref         |   1.03 | along 3 across 5 speed 8 heading 1 | 0.64 (125.2) | 0.97 (24.8) | 1.00 (0.5)
+10 / 10           |   1.51 | along 8 across 8 speed 8 heading 1 | 0.30 (217.9) | 0.36 (223.8) | 0.95 (0.1)
+60 / 60           |   1.39 | along 4 across 9 speed 8 heading 2 | 0.25 (125.8) | 0.32 (181.8) | 1.00 (0.1)
+300 / 300         |   1.39 | along 6 across 8 speed 8 heading 1 | 0.26 (138.4) | 0.29 (138.7) | 1.00 (0.1)
+10 / 60           | 541.24 | along 4527 across 4436 speed 8 heading 1 | 1.00 (4.4) | 1.00 (4.1) | 1.00 (0.1)
+300 / 60          |   0.54 | along 0 across 0 speed 8 heading 1 | 0.11 (201.0) | 0.13 (293.5) | 1.00 (0.1)
+```
+
+The white ref row is the white 2.12 row of gnss_correlated.py exactly.
+10.2 min on 4 cores, run once.
+
+Modelling the wander puts the clean rate back near the budget (1.4 to
+1.5/h, a little over; the threshold was set on white logs). It also
+takes the slow drags away. At 1.4/h a 540 s stretch after onset has a
+false alarm with probability about 0.19, so 0.25 to 0.36 "found" is
+barely above chance, even for 0.1 m/s, which the white filter finds on
+0.97 of runs. The drag is the kind of signal the error states exist to
+absorb: across track at 0.05 m/s is 3 m a minute, inside a 2 m process
+with a minute of memory. Dead reckoning (wheel speed and gyro) is the
+only thing that tells them apart, and over a minute it is not tight
+enough. The jump is still found in 0.1 s, because a step is not
+Gauss-Markov.
+
+Wrong correlation time: guessing 60 s on 10 s data is back to hundreds
+of alarms an hour; guessing 60 s on 300 s data is quiet (0.54/h, no
+position alarms) and blind. A filter tau longer than the truth over-
+alarms, shorter under-alarms.
+
+So with a real receiver the slow-drag figures from the white runs do
+not carry over. What might win some of it back: lower position drift
+on the error-state filter (the drag is now a small bias in the
+innovations, not a large one), a CUSUM on the estimated error states
+themselves (a drag pushes them steadily one way, a Gauss-Markov
+process keeps returning to zero), and better dead reckoning (the
+magnetometer heading is already in; wheel speed scale is the weak
+part).

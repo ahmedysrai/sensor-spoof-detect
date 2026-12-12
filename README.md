@@ -101,6 +101,7 @@ python experiments/drift_1hz.py         # about 8 min on 4 cores
 python experiments/drift_10hz.py        # about 5 min on 4 cores
 python experiments/drift_5hz.py         # about 8 min on 4 cores
 python experiments/gnss_correlated.py   # about 6 min on 4 cores
+python experiments/gnss_error_states.py # about 10 min on 4 cores
 ```
 
 ## Check a log
@@ -163,5 +164,9 @@ with the defaults (`experiments/drift_10hz.py`), and at 5 Hz it needs
 come from simulated logs with white GNSS noise. With GNSS error that
 wanders over a minute, as a real receiver's does, the same defaults
 alarm hundreds of times an hour on clean logs
-(`experiments/gnss_correlated.py`, HOW_IT_WORKS.md); modelling that
-error in the filter is the next step.
+(`experiments/gnss_correlated.py`, HOW_IT_WORKS.md).
+`--gnss-corr-std` and `--gnss-corr-time-s` model that error as two more
+filter states, which brings the clean rate back to about 1.4 an hour
+when the correlation time is right, but then a slow drag hides in the
+modelled wander and is found little more often than chance
+(`experiments/gnss_error_states.py`).

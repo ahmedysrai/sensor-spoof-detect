@@ -120,11 +120,11 @@ Everything is simulated, and in several places the generator is kinder
 than a real vehicle would be.
 
 - GNSS noise is white, 1.5 m per axis, independent every 0.1 s, in every
-  result except the last table below. The u-blox NEO-M8 data sheet
+  result except the last two tables below. The u-blox NEO-M8 data sheet
   (UBX-15031086 R14, table 1) gives 2.5 m CEP, which is 2.12 m per axis.
   Real GNSS error is correlated over seconds to minutes (multipath, the
   atmosphere), and correlated error looks much more like a slow drag than
-  white noise does. The last table shows this is the assumption that
+  white noise does. The last two tables show this is the assumption that
   flatters the detector most, by a wide margin.
 - The filter is told the exact noise model the generator used, for every
   sensor. There is no model mismatch, apart from the deliberate cases
@@ -175,6 +175,7 @@ python experiments/drift_1hz.py         # about 8 min on 4 cores
 python experiments/drift_10hz.py        # about 5 min on 4 cores
 python experiments/drift_5hz.py         # about 8 min on 4 cores
 python experiments/gnss_correlated.py   # about 6 min on 4 cores
+python experiments/gnss_error_states.py # about 10 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -477,6 +478,42 @@ the CUSUM was tuned to find. The filter has to model the wander
 from an attack, and how well that can work depends on the correlation
 time, which needs real receiver logs to pin down.
 
+### GNSS error states
+
+With `--gnss-corr-std` and `--gnss-corr-time-s` the gyro filter carries
+the slow GNSS error as two more states, $[b_e, b_n]$, and a fix reads
+$e + b_e$, $n + b_n$ plus white noise of `--gnss-std`. Each state is
+propagated as $b_k = a\,b_{k-1} + w$ with $a = e^{-\Delta t/\tau}$ and
+$\mathrm{var}(w) = \sigma^2 (1 - a^2)$, the generator's own model. The
+start fit cannot tell the error from the position, so they start
+anticorrelated. `gnss_error_states.py` reruns the correlated cases with
+the filter told the correlation time, either the true one or 60 s
+whatever the data. Same logs, seeds and attacks as above.
+
+| data / filter $\tau$ | clean alarms/h | across 0.05 m/s | across 0.1 m/s | 5 m jump |
+|---|---|---|---|---|
+| white 2.12 m, white filter | 1.03 | 0.64 (125 s) | 0.97 (25 s) | 1.00 (0.5 s) |
+| 10 s / 10 s | 1.51 | 0.30 (218 s) | 0.36 (224 s) | 0.95 (0.1 s) |
+| 60 s / 60 s | 1.39 | 0.25 (126 s) | 0.32 (182 s) | 1.00 (0.1 s) |
+| 300 s / 300 s | 1.39 | 0.26 (138 s) | 0.29 (139 s) | 1.00 (0.1 s) |
+| 10 s / 60 s | 541 | 1.00 (4.4 s) | 1.00 (4.1 s) | 1.00 (0.1 s) |
+| 300 s / 60 s | 0.54 | 0.11 (201 s) | 0.13 (294 s) | 1.00 (0.1 s) |
+
+With the correlation time right, the clean rate comes back to about the
+budget (a little over, since the threshold was set on white logs), and
+the slow drags go with it. At 1.4 alarms an hour, a run has about a 0.19
+chance of a false alarm in the 540 s after the onset, so finding 0.25 to
+0.36 of the drags is barely better than chance. A 0.05 m/s drag moves
+the fixes 3 m in a minute, which a 2 m error with a minute of memory
+covers easily; only dead reckoning from the wheel speed and gyro can
+tell the two apart, and over a minute it is not tight enough. A jump is
+still found at once, since a step is nothing like the modelled wander.
+
+A wrong correlation time fails in both directions. A filter time longer
+than the true one (60 s on 10 s data) expects the error to hold still
+and alarms hundreds of times an hour; a shorter one (60 s on 300 s
+data) lets the error state take everything and finds almost nothing.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -506,8 +543,13 @@ time, which needs real receiver logs to pin down.
   means, and the Gaussian would have to be refitted on its own clean
   logs. The logistic model has only seen drags to the left and is kept
   as the baseline that lost.
-- Still to come from the scope: GNSS error states in the filter for
-  time-correlated error (above), wheel slip and LiDAR. The `spoofdet` command (README) runs the
+- With the GNSS error modelled, slow drags of 0.05 and 0.1 m/s are
+  found little more often than chance (above). Not tried yet: a smaller
+  position drift for the error-state filter, a CUSUM on the error states
+  themselves (a drag pushes them steadily one way, a Gauss-Markov error
+  keeps coming back to zero), and tighter dead reckoning. The
+  correlation time has to come from logs of the receiver in use.
+- Still to come from the scope: wheel slip and LiDAR. The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and
   magnetometer cells left empty between readings. Its CUSUM threshold
   is the 10 Hz one whatever the GNSS rate, and wheel speed and gyro still
