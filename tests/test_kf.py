@@ -13,6 +13,7 @@ from spoofdet.kf import (
 from spoofdet.nis import nis_threshold
 from spoofdet.sim import (
     Trajectory,
+    gnss_correlated_error,
     gnss_fixes,
     gyro_yaw_rate,
     magnetometer,
@@ -516,3 +517,99 @@ def test_no_correlated_gnss_error_keeps_the_white_draws():
     fixes = gnss_fixes(rng_a, traj, 1.5, 0.0, 30.0)
     np.testing.assert_array_equal(fixes, rng_b.normal(0.0, 1.5, size=(50, 2)))
     assert rng_a.normal() == rng_b.normal()
+
+
+def _gnss_wander(rng, n_steps, corr_std_m=2.0, corr_time_s=30.0, white_std_m=0.5):
+    traj = simulate_trajectory(rng, n_steps, DT_S, ACC_STD)
+    speed = wheel_speed(rng, traj, SPEED_STD)
+    rate = gyro_yaw_rate(rng, traj, GYRO_STD)
+    err = gnss_correlated_error(rng, traj.t_s, corr_std_m, corr_time_s)
+    return err, gnss_fixes(rng, traj, white_std_m) + err, speed, rate
+
+
+def _lag_corr(y, lag):
+    return np.array([np.corrcoef(c[:-lag], c[lag:])[0, 1] for c in y.T])
+
+
+def test_gnss_error_states_whiten_the_position_innovations(rng):
+    _, z, speed, rate = _gnss_wander(rng, 5000)
+    _, nis_vals, y = run_gnss_odo_gyro_filter(
+        z,
+        speed,
+        rate,
+        DT_S,
+        ACC_STD,
+        0.5,
+        SPEED_STD,
+        GYRO_STD,
+        gnss_corr_std_m=2.0,
+        gnss_corr_time_s=30.0,
+    )
+    # the same fixes taken as white noise of the total sd
+    _, _, y_white = run_gnss_odo_gyro_filter(
+        z, speed, rate, DT_S, ACC_STD, np.hypot(0.5, 2.0), SPEED_STD, GYRO_STD
+    )
+    late = slice(100, None)
+    # lag 1 s. About 4900 samples, so a white sequence is within about 0.05
+    assert np.abs(_lag_corr(y[late, :2], 10)).max() < 0.08
+    assert _lag_corr(y_white[late, :2], 10).min() > 0.5
+    np.testing.assert_allclose(np.std(y[late], axis=0), 1.0, atol=0.06)
+    assert np.mean(nis_vals[late]) == pytest.approx(3.0, abs=0.15)
+
+
+def test_gnss_error_states_follow_the_slow_error(rng):
+    err, z, speed, rate = _gnss_wander(rng, 6000)
+    xs, _, _ = run_gnss_odo_gyro_filter(
+        z,
+        speed,
+        rate,
+        DT_S,
+        ACC_STD,
+        0.5,
+        SPEED_STD,
+        GYRO_STD,
+        gnss_corr_std_m=2.0,
+        gnss_corr_time_s=30.0,
+    )
+    late = slice(100, None)
+    # an estimate of zero would be 2 m off; dead reckoning holds the
+    # position well enough to take about half of that out
+    rms_m = np.sqrt(np.mean((xs[late, 4:6] - err[late]) ** 2))
+    assert rms_m < 1.3
+    assert (xs[late, 4:6] * err[late]).sum() > 0.5 * (err[late] ** 2).sum()
+
+
+def test_gnss_error_states_need_a_correlation_time(rng):
+    _, z, speed, rate = _gnss_wander(rng, 200)
+    with pytest.raises(ValueError, match="gnss_corr_time_s"):
+        run_gnss_odo_gyro_filter(
+            z,
+            speed,
+            rate,
+            DT_S,
+            ACC_STD,
+            0.5,
+            SPEED_STD,
+            GYRO_STD,
+            gnss_corr_std_m=2.0,
+        )
+
+
+def test_held_hard_iron_offset_sits_before_the_gnss_error_states():
+    # state [e, n, psi, speed, fwd, left, gnss e, gnss n]: the hold must
+    # freeze the offset and leave the GNSS error free
+    xs, _, _ = _mag_run(
+        np.random.default_rng(3),
+        (2.0, -1.0),
+        hard_iron_std_ut=2.0,
+        field_ut=FIELD_UT,
+        hard_iron_hold_s=10.0,
+        gnss_corr_std_m=1.0,
+        gnss_corr_time_s=60.0,
+    )
+    k = 100
+    assert xs.shape[1] == 8
+    np.testing.assert_array_equal(
+        xs[k:, 4:6], np.broadcast_to(xs[k - 1, 4:6], (len(xs) - k, 2))
+    )
+    assert np.all(np.diff(xs[k:, 6:8], axis=0) != 0.0)

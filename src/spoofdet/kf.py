@@ -3,8 +3,9 @@
 The constant-velocity filters use x = [east_m, north_m, ve_mps, vn_mps].
 The gyro filter uses a unicycle state x = [east_m, north_m, psi_rad,
 speed_mps], with heading psi counterclockwise from east, optionally
-followed by the gyro zero-rate offset b_radps and then the magnetometer
-hard-iron offset [fwd_ut, left_ut]. The usual tracking
+followed by the gyro zero-rate offset b_radps, the magnetometer
+hard-iron offset [fwd_ut, left_ut] and the slow GNSS error [e_m, n_m],
+each set present only when asked for. The usual tracking
 notation: F, Q for the model, H, R for the measurement, nu = z - h(x_pred)
 and S = H P_pred H^T + R for the innovation.
 """
@@ -253,6 +254,8 @@ def run_gnss_odo_gyro_filter(
     hard_iron_std_ut=None,
     field_ut=None,
     hard_iron_hold_s=None,
+    gnss_corr_std_m=None,
+    gnss_corr_time_s=None,
 ):
     """GNSS, wheel speed and gyro yaw rate in a unicycle EKF.
 
@@ -303,6 +306,17 @@ def run_gnss_odo_gyro_filter(
     2026-11-26); a held one cannot, but it also cannot follow an offset
     that really changes later.
 
+    With `gnss_corr_std_m` set, the state ends with the slow part of the
+    GNSS error per axis, a first-order Gauss-Markov process with stationary
+    sd `gnss_corr_std_m` and correlation time `gnss_corr_time_s` (the model
+    of spoofdet.sim.gnss_correlated_error). A fix then reads position plus
+    that error plus white noise of `gnss_std_m`, so `gnss_std_m` is only
+    the white part. The start fit cannot tell the error from the position,
+    so the start covariance has them anticorrelated: their sum is known to
+    the white sd, each alone only to the total. The start heading variance
+    takes the total sd as if it were white, since a wander inside the
+    window turns the fitted path.
+
     A NaN in `fixes_m` (either axis), `speed_mps` or `mag_psi_rad` means no
     such measurement on that step: the update uses only the rows that are
     there, the NIS then has that many degrees of freedom, and the missing
@@ -312,8 +326,12 @@ def run_gnss_odo_gyro_filter(
     """
     n = len(fixes_m)
     k0 = n_init - 1
+    gm = gnss_corr_std_m is not None
+    if gm and gnss_corr_time_s is None:
+        raise ValueError("gnss_corr_std_m needs gnss_corr_time_s")
+    fit_std_m = np.hypot(gnss_std_m, gnss_corr_std_m) if gm else gnss_std_m
     pos0, psi0, psi_var, _ = fit_start_heading(
-        fixes_m[:n_init], speed_mps[:n_init], yaw_rate_radps[:n_init], dt_s, gnss_std_m
+        fixes_m[:n_init], speed_mps[:n_init], yaw_rate_radps[:n_init], dt_s, fit_std_m
     )
     if psi_var > max_heading_std_rad**2:
         raise ValueError(
@@ -339,6 +357,18 @@ def run_gnss_odo_gyro_filter(
         x = np.r_[x, 0.0, 0.0]
         P = np.pad(P, (0, 2))
         P[-2, -2] = P[-1, -1] = hard_iron_std_ut**2
+    i_hi = len(x) - 2
+    if gm:
+        i_gm = len(x)
+        x = np.r_[x, 0.0, 0.0]
+        P = np.pad(P, (0, 2))
+        c2 = gnss_corr_std_m**2
+        for i in range(2):
+            P[i, i] += c2
+            P[i_gm + i, i_gm + i] = c2
+            P[i, i_gm + i] = P[i_gm + i, i] = -c2
+        a_gm = np.exp(-dt_s / gnss_corr_time_s)
+        q_gm = c2 * (1.0 - a_gm**2)
     if hard_iron_hold_s is not None and not hard_iron:
         raise ValueError("hard_iron_hold_s needs the hard-iron offset states")
     k_hold = n if hard_iron_hold_s is None else round(hard_iron_hold_s / dt_s)
@@ -349,6 +379,8 @@ def run_gnss_odo_gyro_filter(
         r.append(mag_std_rad**2)
     H = np.zeros((len(r), m))
     H[0, 0] = H[1, 1] = H[2, 3] = 1.0
+    if gm:
+        H[0, i_gm] = H[1, i_gm + 1] = 1.0
     if mag_psi_rad is not None:
         H[3, 2] = 1.0
     R = np.diag(r)
@@ -368,6 +400,13 @@ def run_gnss_odo_gyro_filter(
             bias_rw_radps,
             has_bias=bias_std_radps is not None,
         )
+        if gm:
+            # unicycle_predict leaves these with F = 1 and no noise
+            g = slice(i_gm, i_gm + 2)
+            x[g] *= a_gm
+            P[g, :] *= a_gm
+            P[:, g] *= a_gm
+            P[g, g] += q_gm * np.eye(2)
         z = np.r_[fixes_m[k], speed_mps[k]]
         if mag_psi_rad is not None:
             z = np.r_[z, mag_psi_rad[k]]
@@ -375,7 +414,8 @@ def run_gnss_odo_gyro_filter(
         have[:2] = have[:2].all()
         nu = z - H @ x
         if hard_iron:
-            h_psi, H[3, [2, m - 2, m - 1]] = mag_heading_model(x[2], x[-2:], field_ut)
+            hi = [i_hi, i_hi + 1]
+            h_psi, H[3, [2, *hi]] = mag_heading_model(x[2], x[hi], field_ut)
             nu[3] = mag_psi_rad[k] - h_psi
         if mag_psi_rad is not None:
             nu[3] = np.angle(np.exp(1j * nu[3]))
@@ -386,7 +426,7 @@ def run_gnss_odo_gyro_filter(
         S_track = T @ (H @ P @ H.T + R) @ T.T
         nu_track[k] = np.where(have, T @ nu / np.sqrt(np.diag(S_track)), np.nan)
         if have.any():
-            held = slice(m - 2, m) if k >= k_hold else None
+            held = slice(i_hi, i_hi + 2) if k >= k_hold else None
             x, P, nis_vals[k] = _update(
                 x, P, nu[have], H[have], R[np.ix_(have, have)], held
             )
