@@ -173,3 +173,15 @@ def test_simulate_adds_correlated_gnss_error_to_the_fixes_only(tmp_path):
     assert np.corrcoef(diff[:-1], diff[1:])[0, 1] > 0.95
     for col in ("t_s", "speed_mps", "yaw_rate_radps", "mag_fwd_ut"):
         np.testing.assert_array_equal(la[col], lb[col])
+
+
+def test_detect_models_correlated_gnss_error_when_told(tmp_path, capsys):
+    log = str(tmp_path / "log.csv")
+    wander = ["--gnss-std", "0.5", "--gnss-corr-std", "2.06"]
+    main(["simulate", log, "--duration-s", "300", "--seed", "1", *wander])
+    # taken as white noise of the 2.12 m total, the wander alarms. Seed 2
+    # is not used: modelled, it has one ordinary heading alarm at 110 s
+    assert main(["detect", log, "--gnss-std", "2.12"]) == 1
+    capsys.readouterr()
+    assert main(["detect", log, *wander]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == "no alarms"

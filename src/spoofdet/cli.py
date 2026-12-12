@@ -150,6 +150,9 @@ def detect(log, args):
             f"needs {n_init}"
         )
     kwargs = {}
+    if args.gnss_corr_std > 0:
+        kwargs["gnss_corr_std_m"] = args.gnss_corr_std
+        kwargs["gnss_corr_time_s"] = args.gnss_corr_time_s
     if args.gyro_offset_std_dps > 0:
         kwargs["bias_std_radps"] = np.deg2rad(args.gyro_offset_std_dps)
         kwargs["bias_rw_radps"] = args.gyro_offset_walk
@@ -275,7 +278,23 @@ def build_parser():
         type=float,
         default=1.5,
         metavar="M",
-        help="GNSS position sd per axis in m (default 1.5)",
+        help="GNSS position sd per axis in m, the white part only when "
+        "--gnss-corr-std is set (default 1.5)",
+    )
+    d.add_argument(
+        "--gnss-corr-std",
+        type=float,
+        default=0.0,
+        metavar="M",
+        help="sd per axis of a slow (Gauss-Markov) GNSS error in m, estimated "
+        "as two more filter states; 0 to model the error as white (default 0)",
+    )
+    d.add_argument(
+        "--gnss-corr-time-s",
+        type=float,
+        default=60.0,
+        metavar="S",
+        help="correlation time of that error in s (default 60)",
     )
     d.add_argument(
         "--speed-std",
