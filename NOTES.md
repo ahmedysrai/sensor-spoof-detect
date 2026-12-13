@@ -1133,3 +1133,73 @@ themselves (a drag pushes them steadily one way, a Gauss-Markov
 process keeps returning to zero), and better dead reckoning (the
 magnetometer heading is already in; wheel speed scale is the weak
 part).
+
+## 2026-12-13
+
+Where the slow drag goes with the GNSS error states on. A scratch look
+(8 seeds, 0.5 m white plus 2.06 m at 60 s, matched filter, detect
+defaults): mean across innovation from the onset to the end 0.003 sd
+clean, 0.003 at 0.05 m/s, 0.012 at 0.1 m/s. A smaller drift cannot add
+up a lean that small. The forward hard-iron estimate at the end of the
+run: +0.02 uT clean, -0.42 at 0.05 m/s, -0.85 at 0.1 m/s. The error
+states themselves barely change (mean |b_n| 0.87 m clean, 0.99 and
+1.31 m). So the filter turns its heading onto the spoofed track and
+the magnetometer heading row is kept quiet by the offset, which on a
+straight run reads the same as a turned heading. The error states only
+make this cheaper: without them the position innovations lean while the
+heading turns, and the CUSUM sees that.
+
+Also tried in scratch and dropped: a test on how far the hard-iron
+estimate moves over a window, d = x(k) - x(k - W) with covariance
+P(k - W) - P(k) (true for a constant state, since the later estimate
+only adds information). Clean mean 1.5 to 1.8 for 2 dof, so it is
+consistent, but under a 0.1 m/s drag the mean only rises to 5 to 9
+for W from 120 to 400 s, and 0.3 to 0.4 of runs (10 seeds) pass 9.21
+after 460 s. No better than the CUSUM.
+
+Then 24 seeds, detect defaults: the lean is 0.019 sd at 0.05 m/s and
+0.037 at 0.1 with the 2 uT prior, about the same with 0.5 uT, and 0.13
+and 0.27 with --hard-iron-std-ut 0 (no offset states), where the drags
+come back (found on 0.58 and 1.00 of the 24).
+
+experiments/drag_hiding.py, thresholds set to 1 alarm/h on calibration
+seeds 2000-2199 (33 h) for each prior and drift, test seeds 0-99:
+
+```
+hard-iron prior uT    | drift | threshold | clean/h | drag-across 0.05 | 0.1 | jump 5
+prior 2               |  0.50 |     10.75 |    1.03 | 0.20 (121.0) | 0.27 (162.7) | 1.00 (0.1)
+prior 2               |  0.25 |     18.75 |    0.85 | 0.18 (246.5) | 0.29 (301.5) | 1.00 (0.2)
+prior 2               |  0.10 |     38.75 |    0.97 | 0.32 (363.3) | 0.54 (222.2) | 0.99 (0.9)
+prior 0.5             |  0.50 |     11.00 |    0.79 | 0.17 (116.1) | 0.23 (201.0) | 1.00 (0.1)
+prior 0.5             |  0.25 |     18.75 |    0.85 | 0.18 (246.6) | 0.33 (242.4) | 1.00 (0.2)
+prior 0.5             |  0.10 |     38.25 |    1.15 | 0.39 (343.5) | 0.68 (160.4) | 0.99 (0.8)
+prior 0               |  0.50 |     11.00 |    0.73 | 0.32 (244.5) | 1.00 (322.9) | 1.00 (0.1)
+prior 0               |  0.25 |     18.75 |    0.67 | 0.97 (324.8) | 1.00 (161.4) | 1.00 (0.2)
+prior 0               |  0.10 |     39.75 |    0.97 | 1.00 (190.9) | 1.00 (84.6) | 0.96 (0.9)
+prior 0, 0.5 in data  |  0.50 |     11.00 |    3.09 | 0.15 (116.0) | 0.56 (360.1) | 1.00 (0.1)
+prior 0, 0.5 in data  |  0.25 |     18.75 |   18.64 | 0.32 (353.4) | 0.90 (241.2) | 1.00 (0.2)
+prior 0, 0.5 in data  |  0.10 |     39.75 |   38.73 | 0.56 (353.4) | 0.99 (164.2) | 1.00 (1.0)
+```
+
+14.5 min on 4 cores, run once. The grid went to 60 because drift 0.1
+needs about 39. At 1/h the chance of a false alarm in the 540 s after
+onset is about 0.14.
+
+With a 2 uT or 0.5 uT prior nothing short of drift 0.1 gets well above
+chance, and that only for 0.1 m/s (0.54 and 0.68, three to six minutes
+in). With the offset taken as known, drift 0.25 finds 0.97 of the
+0.05 m/s drags and drift 0.1 all of them, about three minutes in. So
+the slow-drag result depends on the compass calibration far more than
+on the GNSS error model. But a 0.5 uT forward offset left in the data
+with no offset states puts the clean rate at 3/h (drift 0.5) to 39/h
+(drift 0.1): the small drifts that find the drag are the ones that
+cannot live with an offset error, because a constant heading bias on a
+straight run looks exactly like a slow sideways drag. Even 0.5 uT is
+0.02 rad at 25 uT, 0.04 m/s sideways at 2 m/s (the simulated start
+speed).
+
+Next: an offset that is learned and then trusted. hard_iron_hold.py
+(11-28) held the offset after 60 or 120 s with white GNSS; with the
+error states it should now matter more. Holding needs turns before the
+hold to learn the offset, and the step rows of 11-28 show what a later
+change costs.

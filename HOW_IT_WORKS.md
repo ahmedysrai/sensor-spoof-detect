@@ -176,6 +176,7 @@ python experiments/drift_10hz.py        # about 5 min on 4 cores
 python experiments/drift_5hz.py         # about 8 min on 4 cores
 python experiments/gnss_correlated.py   # about 6 min on 4 cores
 python experiments/gnss_error_states.py # about 10 min on 4 cores
+python experiments/drag_hiding.py       # about 15 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -503,11 +504,45 @@ With the correlation time right, the clean rate comes back to about the
 budget (a little over, since the threshold was set on white logs), and
 the slow drags go with it. At 1.4 alarms an hour, a run has about a 0.19
 chance of a false alarm in the 540 s after the onset, so finding 0.25 to
-0.36 of the drags is barely better than chance. A 0.05 m/s drag moves
-the fixes 3 m in a minute, which a 2 m error with a minute of memory
-covers easily; only dead reckoning from the wheel speed and gyro can
-tell the two apart, and over a minute it is not tight enough. A jump is
-still found at once, since a step is nothing like the modelled wander.
+0.36 of the drags is barely better than chance. A jump is still found
+at once, since a step is nothing like the modelled wander.
+
+### Where the drag hides
+
+During a 0.05 or 0.1 m/s sideways drag with the error states on, the
+across innovation leans by under 0.04 sd, so no CUSUM drift can
+pick it up. The error states hardly move either. What moves is the
+forward hard-iron estimate, by about 0.4 uT per 0.05 m/s of drag over
+the run: the filter turns its heading onto the spoofed track, and on a
+straight run a forward offset makes the magnetometer read exactly that
+turned heading, so its heading row stays quiet. Without the error
+states the position innovations lean while the heading turns, which is
+what the CUSUM saw in the white runs. `drag_hiding.py` sets the
+hard-iron prior to 2 uT (default), 0.5 uT and 0 (no offset states) and
+the position drift to 0.5, 0.25 and 0.1, each pair with its own
+threshold for 1 clean alarm an hour on GNSS-error calibration logs
+(0.5 m white plus 2.06 m at 60 s, matched filter, 10 Hz):
+
+| hard-iron prior | drift | threshold | clean alarms/h | across 0.05 m/s | across 0.1 m/s | 5 m jump |
+|---|---|---|---|---|---|---|
+| 2 uT | 0.5 | 10.75 | 1.03 | 0.20 (121 s) | 0.27 (163 s) | 1.00 (0.1 s) |
+| 2 uT | 0.1 | 38.75 | 0.97 | 0.32 (363 s) | 0.54 (222 s) | 0.99 (0.9 s) |
+| 0.5 uT | 0.1 | 38.25 | 1.15 | 0.39 (344 s) | 0.68 (160 s) | 0.99 (0.8 s) |
+| 0 | 0.5 | 11.00 | 0.73 | 0.32 (245 s) | 1.00 (323 s) | 1.00 (0.1 s) |
+| 0 | 0.25 | 18.75 | 0.67 | 0.97 (325 s) | 1.00 (161 s) | 1.00 (0.2 s) |
+| 0 | 0.1 | 39.75 | 0.97 | 1.00 (191 s) | 1.00 (85 s) | 0.96 (0.9 s) |
+| 0, 0.5 uT in data | 0.25 | 18.75 | 18.6 | 0.32 (353 s) | 0.90 (241 s) | 1.00 (0.2 s) |
+
+(Every row is in NOTES.md, 2026-12-13.) With the offset known, the
+slow drags come back: drift 0.25 finds 0.97 of the 0.05 m/s ones and
+drift 0.1 all of them, about three minutes in. With a prior of even
+0.5 uT they stay near chance. The last row is the price: a 0.5 uT
+offset the filter does not know about is a constant 0.02 rad heading
+bias, which on a straight run looks just like a slow sideways drag,
+and the small drifts that catch the drag alarm on it 19 to 39 times
+an hour. So with a real receiver, catching slow drags is a question of
+how well the compass is calibrated and how long that calibration can
+be trusted, more than of the GNSS error model.
 
 A wrong correlation time fails in both directions. A filter time longer
 than the true one (60 s on 10 s data) expects the error to hold still
@@ -544,10 +579,10 @@ data) lets the error state take everything and finds almost nothing.
   logs. The logistic model has only seen drags to the left and is kept
   as the baseline that lost.
 - With the GNSS error modelled, slow drags of 0.05 and 0.1 m/s are
-  found little more often than chance (above). Not tried yet: a smaller
-  position drift for the error-state filter, a CUSUM on the error states
-  themselves (a drag pushes them steadily one way, a Gauss-Markov error
-  keeps coming back to zero), and tighter dead reckoning. The
+  found little more often than chance unless the hard-iron offset is
+  known (above), and a known offset that is wrong by 0.5 uT gives many
+  false alarms. Holding a learned offset (`hard_iron_hold_s`, tried
+  with white GNSS) has not been tried with the error states. The
   correlation time has to come from logs of the receiver in use.
 - Still to come from the scope: wheel slip and LiDAR. The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and

@@ -102,6 +102,7 @@ python experiments/drift_10hz.py        # about 5 min on 4 cores
 python experiments/drift_5hz.py         # about 8 min on 4 cores
 python experiments/gnss_correlated.py   # about 6 min on 4 cores
 python experiments/gnss_error_states.py # about 10 min on 4 cores
+python experiments/drag_hiding.py       # about 15 min on 4 cores
 ```
 
 ## Check a log
@@ -169,4 +170,8 @@ alarm hundreds of times an hour on clean logs
 filter states, which brings the clean rate back to about 1.4 an hour
 when the correlation time is right, but then a slow drag hides in the
 modelled wander and is found little more often than chance
-(`experiments/gnss_error_states.py`).
+(`experiments/gnss_error_states.py`). It hides in the estimated
+hard-iron offset of the magnetometer: with the offset taken as known
+(`--hard-iron-std-ut 0`), position drift 0.25 and threshold 18.75 find
+0.97 of 0.05 m/s drags at 0.67 clean alarms an hour, but an offset
+that is 0.5 uT off then gives 19 an hour (`experiments/drag_hiding.py`).
