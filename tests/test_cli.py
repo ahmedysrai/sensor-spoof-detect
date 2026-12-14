@@ -1,7 +1,14 @@
 import numpy as np
 import pytest
 
-from spoofdet.cli import alarm_intervals, build_parser, column_drifts, main, read_log
+from spoofdet.cli import (
+    alarm_intervals,
+    build_parser,
+    column_drifts,
+    detect,
+    main,
+    read_log,
+)
 
 HEADER = "t_s,east_m,north_m,speed_mps,yaw_rate_radps"
 
@@ -185,3 +192,27 @@ def test_detect_models_correlated_gnss_error_when_told(tmp_path, capsys):
     capsys.readouterr()
     assert main(["detect", log, *wander]) == 0
     assert capsys.readouterr().out.splitlines()[1] == "no alarms"
+
+
+def test_hard_iron_hold_changes_innovations_only_after_hold_time(tmp_path):
+    log = str(tmp_path / "log.csv")
+    main(["simulate", log, "--duration-s", "60", "--seed", "3"])
+    data = read_log(log)
+    _, free, _ = detect(data, build_parser().parse_args(["detect", log]))
+    held_args = build_parser().parse_args(["detect", log, "--hard-iron-hold-s", "30"])
+    _, held, _ = detect(data, held_args)
+    # the innovation at a step comes before its update, so the first one
+    # that can differ is the step after the hold
+    before = data["t_s"] <= 30.0 + 1e-9
+    np.testing.assert_array_equal(free[before], held[before])
+    assert not np.allclose(free[~before], held[~before])
+
+
+def test_hard_iron_hold_needs_offset_states(tmp_path, capsys):
+    log = str(tmp_path / "log.csv")
+    main(["simulate", log, "--duration-s", "30", "--no-mag"])
+    assert main(["detect", log, "--hard-iron-hold-s", "20"]) == 2
+    assert "--hard-iron-hold-s needs" in capsys.readouterr().err
+    main(["simulate", log, "--duration-s", "30"])
+    hold = ["--hard-iron-hold-s", "20", "--hard-iron-std-ut", "0"]
+    assert main(["detect", log, *hold]) == 2

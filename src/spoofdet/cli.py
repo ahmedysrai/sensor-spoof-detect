@@ -163,6 +163,12 @@ def detect(log, args):
         if args.hard_iron_std_ut > 0:
             kwargs["hard_iron_std_ut"] = args.hard_iron_std_ut
             kwargs["field_ut"] = args.field_ut
+            kwargs["hard_iron_hold_s"] = args.hard_iron_hold_s
+    if args.hard_iron_hold_s is not None and "hard_iron_hold_s" not in kwargs:
+        raise ValueError(
+            "--hard-iron-hold-s needs the magnetometer columns and "
+            "--hard-iron-std-ut above 0"
+        )
     _, nis_vals, nu_track = run_gnss_odo_gyro_filter(
         np.column_stack([log["east_m"], log["north_m"]]),
         log["speed_mps"],
@@ -353,6 +359,14 @@ def build_parser():
         metavar="UT",
         help="prior sd of the hard-iron offset in uT, 0 to not "
         "estimate it (default 2.0)",
+    )
+    d.add_argument(
+        "--hard-iron-hold-s",
+        type=float,
+        metavar="S",
+        help="stop learning the hard-iron offset this many s after the first "
+        "sample and keep the estimate for the rest of the log; the drive "
+        "before then needs turns to teach it (default: learn all the way)",
     )
     d.add_argument(
         "--start-s",
