@@ -177,6 +177,7 @@ python experiments/drift_5hz.py         # about 8 min on 4 cores
 python experiments/gnss_correlated.py   # about 6 min on 4 cores
 python experiments/gnss_error_states.py # about 10 min on 4 cores
 python experiments/drag_hiding.py       # about 15 min on 4 cores
+python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -549,16 +550,45 @@ than the true one (60 s on 10 s data) expects the error to hold still
 and alarms hundreds of times an hour; a shorter one (60 s on 300 s
 data) lets the error state take everything and finds almost nothing.
 
+### Holding the offset
+
+`--hard-iron-hold-s` stops the offset estimate at a set time and keeps
+it, with its covariance still in P. `hard_iron_hold_gm.py` runs it on
+the same correlated-error data, now with a real 2 uT forward offset to
+learn first, attacks from 60 s, and each row's threshold set for 1
+clean alarm an hour. The last column is a clean run whose real offset
+steps from 2 to 3 uT at 300 s:
+
+| hold | drift pos / heading | threshold | clean alarms/h | across 0.05 m/s | across 0.1 m/s | 5 m jump | 1 uT step, runs with alarms |
+|---|---|---|---|---|---|---|---|
+| none | 0.5 / 0.5 | 10.75 | 1.03 | 0.18 (112 s) | 0.27 (163 s) | 1.00 (0.1 s) | 0.88 (19/h) |
+| none | 0.25 / 1.0 | 18.75 | 0.91 | 0.16 (319 s) | 0.28 (290 s) | 1.00 (0.2 s) | 0.35 (5.6/h) |
+| 60 s | 0.5 / 0.5 | 42.00 | 0.54 | 0.08 (463 s) | 0.17 (399 s) | 0.13 (2.3 s) | 0.24 (8.3/h) |
+| 60 s | 0.25 / 1.0 | 19.75 | 0.73 | 0.10 (213 s) | 0.42 (249 s) | 1.00 (0.2 s) | 0.29 (5.5/h) |
+| 120 s | 0.25 / 1.0 | 18.50 | 1.15 | 0.17 (242 s) | 0.37 (250 s) | 1.00 (0.2 s) | 0.37 (7.8/h) |
+
+(Every row is in NOTES.md, 2026-12-14.) Holding stops the offset from
+taking the drag, but the drag does not come back: 0.1 m/s goes from
+0.28 to 0.42 at best and 0.05 m/s stays at chance. With the heading
+held still, the gyro offset estimate and the GNSS error states share
+the drag out, and the across innovation leans by about 0.06 sd. The
+held offset is also never quite right (about 0.17 uT sd at 60 s), and
+that error leans the heading column for the rest of the run; with the
+default heading drift of 0.5 the threshold has to go to 42 to keep the
+budget, which loses even the 5 m jump. A heading drift of 1.0 covers
+that lean, and on the free filter it also halves the alarms after a
+real offset change while leaving the drag and clean numbers as they
+were.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
   of heading change in 10 minutes on the seeds checked). A vehicle that
   drives straight would leave the offset and a heading error
   indistinguishable. Neither a tighter prior nor holding the learned
-  offset gets back to the calibrated magnetometer's numbers. Not tried:
-  a larger CUSUM drift on the heading column to cover the held offset's
-  error, and a small random walk on the offset so it can follow a real
-  change.
+  offset gets back to the calibrated magnetometer's numbers, with white
+  or correlated GNSS error. Not tried: a small random walk on the
+  offset so it can follow a real change.
 - The gyro offset walk sets how much a drag can hide in the offset, and
   my value is a guess. A temperature input would let it be much smaller.
 - The false alarm rates rest on 6.4 h of clean runs for the CUSUM

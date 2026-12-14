@@ -1203,3 +1203,65 @@ Next: an offset that is learned and then trusted. hard_iron_hold.py
 error states it should now matter more. Holding needs turns before the
 hold to learn the offset, and the step rows of 11-28 show what a later
 change costs.
+
+## 2026-12-14
+
+`spoofdet detect --hard-iron-hold-s` passes the hold time to the
+filter (refused without magnetometer columns or with
+--hard-iron-std-ut 0). experiments/hard_iron_hold_gm.py runs the hold
+on the drag_hiding.py data (0.5 m white plus 2.06 m at 60 s, matched
+filter, 10 Hz), now with a real 2 uT forward offset so there is
+something to learn first. Thresholds per row at 1 alarm/h on
+calibration seeds 2000-2199 (33 h); test seeds 0-99. The last column is
+a clean run whose real offset steps from 2 to 3 uT at 300 s: fraction
+of runs with an alarm after 300 s, and alarms per hour after 300 s.
+
+```
+hold   | drift pos/hdg | threshold | clean/h | drag-across 0.05 | 0.1 | jump 5 | step 1 uT at 300 s
+none   |  0.50 / 0.50  |     10.75 |    1.03 | 0.18 (111.8) | 0.27 (162.7) | 1.00 (0.1) | 0.88 (19.2/h)
+none   |  0.25 / 0.50  |     18.75 |    0.91 | 0.16 (318.6) | 0.28 (290.0) | 1.00 (0.2) | 0.74 (12.6/h)
+none   |  0.25 / 1.00  |     18.75 |    0.91 | 0.16 (318.6) | 0.28 (290.0) | 1.00 (0.2) | 0.35 (5.6/h)
+60 s   |  0.50 / 0.50  |     42.00 |    0.54 | 0.08 (462.8) | 0.17 (398.9) | 0.13 (2.3) | 0.24 (8.3/h)
+60 s   |  0.25 / 0.50  |     42.00 |    0.54 | 0.08 (462.8) | 0.19 (398.9) | 0.40 (1.3) | 0.24 (8.4/h)
+60 s   |  0.25 / 1.00  |     19.75 |    0.73 | 0.10 (213.2) | 0.42 (249.2) | 1.00 (0.2) | 0.29 (5.5/h)
+120 s  |  0.50 / 0.50  |     11.25 |    0.79 | 0.13 (116.1) | 0.21 (180.6) | 1.00 (0.1) | 0.82 (16.3/h)
+120 s  |  0.25 / 0.50  |     18.75 |    1.09 | 0.16 (283.9) | 0.35 (277.0) | 1.00 (0.2) | 0.69 (14.3/h)
+120 s  |  0.25 / 1.00  |     18.50 |    1.15 | 0.17 (242.2) | 0.37 (249.8) | 1.00 (0.2) | 0.37 (7.8/h)
+```
+
+11.3 min on 4 cores, run once. At 1/h the chance of a false alarm in
+the 540 s after onset is about 0.14.
+
+The hold does not bring the slow drags back. The best row (hold 60 s,
+heading drift 1.0) finds 0.42 of the 0.1 m/s drags against 0.28 free,
+and 0.05 m/s stays at chance everywhere. Holding at 60 s with heading
+drift 0.5 is worse than not holding: the error left in the held offset
+leans the heading column for the whole run, as on 11-29, the threshold
+has to go to 42 to keep the budget, and that loses even the 5 m jump
+(0.13 of runs). Heading drift 1.0 covers that lean at an ordinary
+threshold (19.75).
+
+Scratch check of where the drag goes, 0.1 m/s, 8 seeds, end state of
+the attack run minus the clean run. Free: heading turned 1.94 deg,
+forward offset -0.87 uT, as on 12-13. Held at 60 s: heading 0.17 deg,
+offset 0 (held), gyro offset estimate +0.036 deg/s, GNSS error states
+1.9 m to the left. Mean innovations after 300 s, across and heading:
+held 0.056 / -0.061 sd; held with --gyro-offset-walk 0, 0.020 / -0.57;
+no offset states and no offset in the data (the prior 0 row of 12-13),
+0.35 / -0.02. So with the walk off, the hold pushes the drag into the
+heading column, where a CUSUM would find it, and with the walk on the
+gyro offset and the error states share it out thinly. I have not
+pinned down why prior 0 leans 0.35 on across while the hold leans
+0.056 with the same walk; the held offset's covariance (about 0.17 uT
+sd at 60 s) stays in S and in the gains, which prior 0 does not have,
+and that is my best guess.
+
+Separate finding: heading drift 1.0 instead of 0.5 changes nothing for
+the drags or the clean rate at position drift 0.25 (the drags never
+show on the heading column) but halves the alarms after a real offset
+step (12.6/h to 5.6/h free). It would cost sensitivity to an attack on
+the magnetometer itself, which is not simulated.
+
+So detect keeps learning the offset by default, and the hold option is
+there for a log whose offset
+is known to be good after a calibration drive with turns.

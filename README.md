@@ -103,6 +103,7 @@ python experiments/drift_5hz.py         # about 8 min on 4 cores
 python experiments/gnss_correlated.py   # about 6 min on 4 cores
 python experiments/gnss_error_states.py # about 10 min on 4 cores
 python experiments/drag_hiding.py       # about 15 min on 4 cores
+python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
 ```
 
 ## Check a log
@@ -175,3 +176,7 @@ hard-iron offset of the magnetometer: with the offset taken as known
 (`--hard-iron-std-ut 0`), position drift 0.25 and threshold 18.75 find
 0.97 of 0.05 m/s drags at 0.67 clean alarms an hour, but an offset
 that is 0.5 uT off then gives 19 an hour (`experiments/drag_hiding.py`).
+Holding the offset once learned (`--hard-iron-hold-s`) keeps it from
+taking the drag but does not bring the drag back: 0.42 of 0.1 m/s
+drags at best, and 0.05 m/s stays near chance
+(`experiments/hard_iron_hold_gm.py`).
