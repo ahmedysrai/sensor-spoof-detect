@@ -133,7 +133,7 @@ than a real vehicle would be.
   never stops, never reverses and mostly heads east-north-east. It is
   planar and level, and the vehicle never slips sideways.
 - Wheel speed has white noise of 0.05 m/s (assumed) and no slip or
-  wheel-radius scale error.
+  wheel-radius scale error, except in the wheel slip table below.
 - Gyro noise is the Bosch BMI088 noise density, 0.014 deg/s/sqrt(Hz)
   (datasheet BST-BMI088-DS000-19 rev. 1.9, table 5), which is 5.5e-4
   rad/s per 0.1 s sample. The 1 deg/s zero-rate offset is the same
@@ -178,6 +178,7 @@ python experiments/gnss_correlated.py   # about 6 min on 4 cores
 python experiments/gnss_error_states.py # about 10 min on 4 cores
 python experiments/drag_hiding.py       # about 15 min on 4 cores
 python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
+python experiments/wheel_slip.py        # about 3 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -580,6 +581,50 @@ that lean, and on the free filter it also halves the alarms after a
 real offset change while leaving the drag and clean numbers as they
 were.
 
+### Wheel slip and wheel radius
+
+The filter treats wheel speed as the true speed plus 0.05 m/s of white
+noise. `wheel_slip.py` gives it clean logs (white GNSS, no attack)
+whose wheels are wrong in two ways: a constant radius error, and slip
+episodes once a minute on average, 2 s each, in which the wheels read
+fast (spin) or slow (skid). `spoofdet simulate --wheel-scale-error`
+and `--slip-per-min --slip-s --slip` write such logs. Detect defaults,
+100 seeds, 16.5 h per row:
+
+| case | clean alarms/h | runs with an alarm | share along / across / speed / heading |
+|---|---|---|---|
+| none | 1.0 | 0.12 | 0.19 / 0.25 / 0.50 / 0.06 |
+| radius +1 % | 305 | 1.00 | 1.00 / 0 / 0 / 0 |
+| radius +2 % | 1444 | 1.00 | 1.00 / 0 / 0 / 0 |
+| radius -2 % | 1453 | 1.00 | 1.00 / 0 / 0 / 0 |
+| radius +5 % | 5315 | 1.00 | 1.00 / 0 / 0 / 0 |
+| slip 10 % | 103 | 0.97 | 0.50 / 0 / 0.49 / 0 |
+| slip 20 % | 440 | 1.00 | 0.65 / 0 / 0.34 / 0 |
+| slip 50 % | 1791 | 1.00 | 0.78 / 0 / 0.21 / 0 |
+| skid 20 % | 440 | 1.00 | 0.66 / 0 / 0.34 / 0 |
+
+A radius error of 1 % is enough to make every clean run alarm, and the
+alarms are all on the along-track column. The speed state follows the
+wheels, which are far more precise than the fixes, so the predicted
+position runs 2 cm/s ahead of the true one at +1 % and 2 m/s, and each
+fix lands a little behind the prediction: on seed 2 at +2 % the mean
+along innovation after 60 s is -0.95 sd, against 0.00 with the right
+radius. To the filter this is the same thing as an attacker dragging
+the fixes backwards along the track at 4 cm/s. A slip episode shows on
+the speed column while it lasts and then on along-track for a while
+after, as the position the filter carried forward during the slip is
+pulled back. Spin and skid of the same size give the same rate.
+
+So wheel odometry, the sensor that catches along-track drags, needs
+its scale known to well under 1 %. A tyre's rolling radius changes
+with load, pressure and wear; by how much has to be measured on the
+vehicle in use. The next step is the
+scale as a filter state, with the same trade as the hard-iron offset:
+a scale the filter can learn is one more place for a slow along-track
+drag to hide. Slip needs either a looser speed noise while the
+vehicle accelerates or a check of the wheel speed against the gyro and
+accelerometer, which this simulator does not model.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -611,10 +656,13 @@ were.
 - With the GNSS error modelled, slow drags of 0.05 and 0.1 m/s are
   found little more often than chance unless the hard-iron offset is
   known (above), and a known offset that is wrong by 0.5 uT gives many
-  false alarms. Holding a learned offset (`hard_iron_hold_s`, tried
-  with white GNSS) has not been tried with the error states. The
-  correlation time has to come from logs of the receiver in use.
-- Still to come from the scope: wheel slip and LiDAR. The `spoofdet` command (README) runs the
+  false alarms. Holding a learned offset does not bring them back
+  either (0.42 of 0.1 m/s drags at best). This is the main limit for
+  a real receiver. The correlation time has to come from logs of the
+  receiver in use.
+- A wheel radius 1 % off, or a 20 % slip episode once a minute, makes
+  every clean run alarm (above). Wheel scale is not estimated yet.
+- Still to come from the scope: LiDAR. The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and
   magnetometer cells left empty between readings. Its CUSUM threshold
   is the 10 Hz one whatever the GNSS rate, and wheel speed and gyro still

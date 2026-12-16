@@ -104,6 +104,7 @@ python experiments/gnss_correlated.py   # about 6 min on 4 cores
 python experiments/gnss_error_states.py # about 10 min on 4 cores
 python experiments/drag_hiding.py       # about 15 min on 4 cores
 python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
+python experiments/wheel_slip.py        # about 3 min on 4 cores
 ```
 
 ## Check a log
@@ -180,3 +181,13 @@ Holding the offset once learned (`--hard-iron-hold-s`) keeps it from
 taking the drag but does not bring the drag back: 0.42 of 0.1 m/s
 drags at best, and 0.05 m/s stays near chance
 (`experiments/hard_iron_hold_gm.py`).
+
+The filter also takes the wheel speed as exact apart from white noise.
+A wheel radius 1 % off makes every simulated clean log alarm, about
+300 times an hour, all on the along-track column, because to the filter
+it looks like a slow drag along the track; 2 % gives about 1400 an
+hour, and a 2 s slip of 20 % once a minute about 440
+(`experiments/wheel_slip.py`).
+`spoofdet simulate --wheel-scale-error` and `--slip-per-min` write such
+logs. Until the filter estimates the wheel scale, calibrate it on the
+vehicle before trusting along-track alarms.

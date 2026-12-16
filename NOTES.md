@@ -1265,3 +1265,35 @@ the magnetometer itself, which is not simulated.
 So detect keeps learning the offset by default, and the hold option is
 there for a log whose offset
 is known to be good after a calibration drive with turns.
+
+## 2026-12-16
+
+Wheel speed with a wrong radius or slip, clean logs only, detect
+defaults, white GNSS, 100 seeds (experiments/wheel_slip.py, 2.6 min on
+4 cores, run once). Slip is 1 episode a minute on average, 2 s each.
+
+```
+case         | alarms/h | runs with an alarm | share along / across / speed / heading
+none         |      1.0 |               0.12 | 0.19 / 0.25 / 0.50 / 0.06
+radius +1 %  |    304.6 |               1.00 | 1.00 / 0.00 / 0.00 / 0.00
+radius +2 %  |   1443.9 |               1.00 | 1.00 / 0.00 / 0.00 / 0.00
+radius -2 %  |   1453.3 |               1.00 | 1.00 / 0.00 / 0.00 / 0.00
+radius +5 %  |   5315.3 |               1.00 | 1.00 / 0.00 / 0.00 / 0.00
+slip 10 %    |    102.6 |               0.97 | 0.50 / 0.00 / 0.49 / 0.00
+slip 20 %    |    439.8 |               1.00 | 0.65 / 0.00 / 0.34 / 0.00
+slip 50 %    |   1791.4 |               1.00 | 0.78 / 0.00 / 0.21 / 0.00
+skid 20 %    |    440.1 |               1.00 | 0.66 / 0.00 / 0.34 / 0.00
+```
+
+Worse than I expected: 1 % on the radius and every clean run alarms,
+all on along-track. Seed 2, mean innovations after 60 s, +2 % against
+none: along -0.945 / -0.004 sd, the other columns under 0.03. The
+speed state trusts the wheels (0.05 m/s against 1.5 m fixes), so the
+prediction runs ahead and the fixes land behind it, which is exactly
+what an along-track drag backwards looks like. Slip shows on speed
+while it lasts and on along afterwards. Sign does not matter (spin and
+skid 20 % both 440/h).
+
+Before this the slow drag work assumed the wheel scale was perfect.
+Next is the scale as a filter state; expect an along-track drag to
+hide in it the way the sideways one hid in the hard-iron offset.
