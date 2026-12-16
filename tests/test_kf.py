@@ -18,6 +18,7 @@ from spoofdet.sim import (
     gyro_yaw_rate,
     magnetometer,
     simulate_trajectory,
+    wheel_slip,
     wheel_speed,
 )
 
@@ -613,3 +614,40 @@ def test_held_hard_iron_offset_sits_before_the_gnss_error_states():
         xs[k:, 4:6], np.broadcast_to(xs[k - 1, 4:6], (len(xs) - k, 2))
     )
     assert np.all(np.diff(xs[k:, 6:8], axis=0) != 0.0)
+
+
+def _straight(n_steps):
+    # 2.06 m/s east-north-east, no turns
+    return simulate_trajectory(np.random.default_rng(0), n_steps, DT_S, 0.0)
+
+
+def test_wheel_scale_error_scales_the_speed_and_keeps_the_noise():
+    traj = _straight(100)
+    exact = wheel_speed(np.random.default_rng(5), traj, SPEED_STD)
+    fast = wheel_speed(np.random.default_rng(5), traj, SPEED_STD, scale_error=0.02)
+    true = np.linalg.norm(traj.vel_mps, axis=1)
+    np.testing.assert_allclose(fast - exact, 0.02 * true, atol=1e-12)
+
+
+def test_wheel_slip_reads_fast_inside_episodes_only(rng):
+    traj = _straight(100_000)
+    true = np.linalg.norm(traj.vel_mps, axis=1)
+    extra = wheel_slip(rng, traj, per_min=6.0, duration_s=2.0, slip=0.3)
+    on = extra > 0
+    np.testing.assert_allclose(extra[on], 0.3 * true[on])
+    # 0.1 starts a second, each 2 s long: a Poisson process covers
+    # 1 - exp(-0.2) of the time. About 1000 episodes in 10000 s.
+    assert on.mean() == pytest.approx(1.0 - np.exp(-0.2), abs=0.02)
+    step = np.diff(np.r_[0, on.astype(int), 0])
+    lengths = np.flatnonzero(step == -1) - np.flatnonzero(step == 1)
+    # overlapping episodes merge, so no stretch is shorter than one
+    # episode; the last one may be cut short by the end of the run
+    assert lengths[:-1].min() == 20
+    assert np.median(lengths) == 20
+
+
+def test_negative_wheel_slip_is_a_skid(rng):
+    traj = _straight(6000)
+    extra = wheel_slip(rng, traj, per_min=2.0, duration_s=1.0, slip=-0.1)
+    assert extra.max() == 0.0
+    assert extra.min() == pytest.approx(-0.1 * np.linalg.norm(traj.vel_mps[0]))

@@ -73,14 +73,34 @@ def gnss_correlated_error(rng, t_s, corr_std_m, corr_time_s):
     return err
 
 
-def wheel_speed(rng, traj, speed_std_mps=0.05):
+def wheel_speed(rng, traj, speed_std_mps=0.05, scale_error=0.0):
     """Wheel odometry speed |v| per sample, (n,) in m/s.
 
-    White Gaussian noise of `speed_std_mps` (assumed). Wheel slip and the
-    scale error from a wrong wheel radius are not modelled yet.
+    White Gaussian noise of `speed_std_mps` (assumed). `scale_error` is a
+    constant fractional error from a wrong wheel radius: 0.02 reads 2 %
+    fast. It draws no random numbers, so any value gives the same noise.
+    Slip episodes come from `wheel_slip`.
     """
-    speed = np.linalg.norm(traj.vel_mps, axis=1)
+    speed = np.linalg.norm(traj.vel_mps, axis=1) * (1.0 + scale_error)
     return speed + rng.normal(0.0, speed_std_mps, size=speed.shape)
+
+
+def wheel_slip(rng, traj, per_min, duration_s=2.0, slip=0.2):
+    """Extra wheel speed from slip episodes, (n,) in m/s, to add to the reading.
+
+    Episodes start at random (a Poisson process, `per_min` a minute on
+    average) and last `duration_s`. During one the wheels read
+    (1 + `slip`) times the true speed: a positive `slip` is wheel spin, a
+    negative one a skid while braking. Episodes that overlap merge. The
+    rate, length and size are assumptions, and the step on and off is
+    sharper than a real tyre's.
+    """
+    t_s = traj.t_s
+    on = np.zeros(len(t_s), dtype=bool)
+    n_ep = rng.poisson(per_min * (t_s[-1] - t_s[0]) / 60.0)
+    for t0 in rng.uniform(t_s[0], t_s[-1], size=n_ep):
+        on |= (t_s >= t0) & (t_s < t0 + duration_s)
+    return np.where(on, slip * np.linalg.norm(traj.vel_mps, axis=1), 0.0)
 
 
 def gyro_yaw_rate(rng, traj, gyro_std_radps=5.5e-4, bias_radps=0.0):

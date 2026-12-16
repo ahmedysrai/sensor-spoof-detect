@@ -216,3 +216,20 @@ def test_hard_iron_hold_needs_offset_states(tmp_path, capsys):
     main(["simulate", log, "--duration-s", "30"])
     hold = ["--hard-iron-hold-s", "20", "--hard-iron-std-ut", "0"]
     assert main(["detect", log, *hold]) == 2
+
+
+def test_simulated_wheel_slip_changes_only_the_speed_column(tmp_path):
+    common = ["--duration-s", "120", "--seed", "4"]
+    main(["simulate", str(tmp_path / "a.csv"), *common])
+    main(["simulate", str(tmp_path / "b.csv"), *common, "--slip-per-min", "0"])
+    main(["simulate", str(tmp_path / "c.csv"), *common, "--slip-per-min", "3"])
+    a, b, c = (read_log(tmp_path / f"{n}.csv") for n in "abc")
+    for col in a:
+        np.testing.assert_array_equal(a[col], b[col])
+        if col != "speed_mps":
+            np.testing.assert_array_equal(a[col], c[col])
+    ratio = c["speed_mps"] / a["speed_mps"]
+    slipping = ~np.isclose(ratio, 1.0)
+    # 0.2 of the true speed on a reading with 0.05 m/s noise
+    assert 0.03 < slipping.mean() < 0.4
+    assert np.all(np.abs(ratio[slipping] - 1.2) < 0.06)

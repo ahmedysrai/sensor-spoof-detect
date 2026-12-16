@@ -30,6 +30,7 @@ from spoofdet.sim import (
     gyro_yaw_rate,
     magnetometer,
     simulate_trajectory,
+    wheel_slip,
     wheel_speed,
 )
 
@@ -231,15 +232,17 @@ def cmd_simulate(args):
             file=sys.stderr,
         )
         return 2
-    speed = wheel_speed(rng, traj)
+    speed = wheel_speed(rng, traj, scale_error=args.wheel_scale_error)
     yaw_rate = gyro_yaw_rate(rng, traj, bias_radps=np.deg2rad(args.gyro_offset_dps))
     if not args.no_mag:
         mag = magnetometer(rng, traj, offset_ut=(args.hard_iron_ut, 0.0))
-    # drawn last, so the other sensors match a log without it
+    # these two are drawn last, so the other sensors match a log without them
     if args.gnss_corr_std > 0:
         z += gnss_correlated_error(
             rng, traj.t_s, args.gnss_corr_std, args.gnss_corr_time_s
         )
+    if args.slip_per_min > 0:
+        speed += wheel_slip(rng, traj, args.slip_per_min, args.slip_s, args.slip)
     if args.attack == "jump":
         z = jump(z, traj.t_s, args.attack_start_s, (args.size, 0.0))
     elif args.attack == "drag":
@@ -478,6 +481,36 @@ def build_parser():
         default=0.0,
         metavar="UT",
         help="forward hard-iron offset in uT (default 0)",
+    )
+    s.add_argument(
+        "--wheel-scale-error",
+        type=float,
+        default=0.0,
+        metavar="F",
+        help="fractional wheel speed error from a wrong wheel radius, "
+        "0.02 reads 2 %% fast (default 0)",
+    )
+    s.add_argument(
+        "--slip-per-min",
+        type=float,
+        default=0.0,
+        metavar="N",
+        help="wheel slip episodes a minute on average, at random times (default 0)",
+    )
+    s.add_argument(
+        "--slip-s",
+        type=float,
+        default=2.0,
+        metavar="S",
+        help="length of one slip episode in s (default 2)",
+    )
+    s.add_argument(
+        "--slip",
+        type=float,
+        default=0.2,
+        metavar="F",
+        help="fraction the wheels read fast during an episode, negative "
+        "for a skid (default 0.2)",
     )
     s.add_argument("--no-mag", action="store_true", help="leave out the magnetometer")
     s.set_defaults(func=cmd_simulate)
