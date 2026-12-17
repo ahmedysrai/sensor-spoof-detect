@@ -651,3 +651,42 @@ def test_negative_wheel_slip_is_a_skid(rng):
     extra = wheel_slip(rng, traj, per_min=2.0, duration_s=1.0, slip=-0.1)
     assert extra.max() == 0.0
     assert extra.min() == pytest.approx(-0.1 * np.linalg.norm(traj.vel_mps[0]))
+
+
+def _radius_error_run(rng, n_steps, scale_error, **kwargs):
+    traj = simulate_trajectory(rng, n_steps, DT_S, ACC_STD)
+    z = gnss_fixes(rng, traj, GNSS_STD)
+    speed = wheel_speed(rng, traj, SPEED_STD, scale_error=scale_error)
+    rate = gyro_yaw_rate(rng, traj, GYRO_STD)
+    return run_gnss_odo_gyro_filter(
+        z, speed, rate, DT_S, ACC_STD, GNSS_STD, SPEED_STD, GYRO_STD, **kwargs
+    )
+
+
+def test_wheel_scale_state_learns_a_wrong_wheel_radius():
+    xs, nis_vals, y = _radius_error_run(
+        np.random.default_rng(3), 6000, 0.02, wheel_scale_std=0.05
+    )
+    _, _, y_plain = _radius_error_run(np.random.default_rng(3), 6000, 0.02)
+    late = slice(600, None)
+    assert xs.shape[1] == 5
+    assert xs[-1, 4] == pytest.approx(0.02, abs=0.002)
+    # without the state the wheels read fast and the fixes lag the
+    # prediction along the track; 5400 samples, so a mean within 0.1
+    assert np.mean(y_plain[late, 0]) < -0.5
+    np.testing.assert_allclose(np.mean(y[late], axis=0), 0.0, atol=0.1)
+    assert np.mean(nis_vals[late]) == pytest.approx(3.0, abs=0.15)
+
+
+def test_wheel_scale_state_sits_after_the_gnss_error_states():
+    xs, _, y = _radius_error_run(
+        np.random.default_rng(3),
+        3000,
+        -0.03,
+        gnss_corr_std_m=0.5,
+        gnss_corr_time_s=60.0,
+        wheel_scale_std=0.05,
+    )
+    assert xs.shape[1] == 7
+    assert xs[-1, 6] == pytest.approx(-0.03, abs=0.003)
+    assert abs(np.mean(y[600:, 0])) < 0.15
