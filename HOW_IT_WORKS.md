@@ -179,6 +179,7 @@ python experiments/gnss_error_states.py # about 10 min on 4 cores
 python experiments/drag_hiding.py       # about 15 min on 4 cores
 python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
 python experiments/wheel_slip.py        # about 3 min on 4 cores
+python experiments/wheel_scale_state.py # about 11 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -618,12 +619,59 @@ pulled back. Spin and skid of the same size give the same rate.
 So wheel odometry, the sensor that catches along-track drags, needs
 its scale known to well under 1 %. A tyre's rolling radius changes
 with load, pressure and wear; by how much has to be measured on the
-vehicle in use. The next step is the
-scale as a filter state, with the same trade as the hard-iron offset:
-a scale the filter can learn is one more place for a slow along-track
-drag to hide. Slip needs either a looser speed noise while the
+vehicle in use, or learned by the filter (next section). Slip needs either a looser speed noise while the
 vehicle accelerates or a check of the wheel speed against the gyro and
 accelerometer, which this simulator does not model.
+
+### Learning the wheel scale
+
+`spoofdet detect --wheel-scale-std F` adds the scale error $k$ as one
+more state, a constant with a zero-mean prior of sd F. The speed row
+becomes $h = (1 + k)\,s$, linearised at the prediction like the
+magnetometer row: $\partial h / \partial s = 1 + k$ and
+$\partial h / \partial k = s$. The filter starts from the measured
+speed, which is off by about $s k$, so the start covariance has the
+speed and $k$ anticorrelated, as with the GNSS error states.
+
+`wheel_scale_state.py` compares it (F = 0.05) with the detect
+defaults. Each gets its threshold at 1 clean alarm an hour on
+calibration seeds 2000-2199 with the radius exact; both come out at
+10.75. White GNSS, 10 Hz, 100 test seeds, attacks from 60 s:
+
+| | no scale state | scale sd 0.05 |
+|---|---|---|
+| clean/h, radius exact | 0.7 | 0.7 |
+| clean/h, radius +2 % | 1411 | 0.7 |
+| clean/h, radius -2 % | 1419 | 0.7 |
+| clean/h, radius +5 % | 5200 | 0.7 |
+| along drag 0.05 m/s | 1.00 (24 s) | 0.80 (44 s) |
+| along drag 0.1 m/s | 1.00 (13 s) | 1.00 (16 s) |
+| along drag 0.2 m/s | 1.00 (7 s) | 1.00 (8 s) |
+| along drag 0.1 m/s, radius +2 % | 1.00 (26 s) | 1.00 (16 s) |
+| sideways drag 0.1 m/s | 0.98 (17 s) | 0.98 (17 s) |
+| jump 5 m | 1.00 (0 s) | 1.00 (0 s) |
+
+Cells are the fraction of runs with an alarm after 60 s and the median
+delay. `spoofdet simulate --attack drag-along` pulls the fixes ahead of
+the vehicle along its true track, which to the wheels reads like a
+radius that is too small.
+
+The radius error is gone: 0.7 an hour at every radius tried. The along
+drag does go into $k$ (on four seeds $k$ ends near $-$rate / speed),
+but it still alarms, for two reasons. The simulated speed wanders
+between about 0.5 and 4 m/s in a run, and a scale error grows with
+speed while a drag does not; and $k$ is a constant with 60 s of clean
+driving behind it when the drag starts, so it moves slowly. A scratch
+run on 20 seeds shows where this breaks: with the drag on from the
+first sample and the vehicle at an almost constant speed
+(acceleration sd 0.02 m/s$^2$ instead of 0.2), the 0.1 m/s along drag
+was found on 2 runs of 20, against all 20 when it starts at 60 s.
+
+So learning the scale fixes the clean rate at a small cost in slow
+along drags, as long as the vehicle changes speed or the attack starts
+after the filter has seen the true scale. An attacker who is there
+from power-on on a vehicle that cruises at one speed can set the scale
+the filter learns. Detect leaves the state off by default.
 
 ## Limits and what comes next
 
@@ -661,7 +709,10 @@ accelerometer, which this simulator does not model.
   a real receiver. The correlation time has to come from logs of the
   receiver in use.
 - A wheel radius 1 % off, or a 20 % slip episode once a minute, makes
-  every clean run alarm (above). Wheel scale is not estimated yet.
+  every clean run alarm (above). `--wheel-scale-std` learns the radius
+  error and takes the clean rate back to 0.7 an hour, but an along
+  drag that runs from power-on at a steady speed then hides in the
+  learned scale. Slip is not handled.
 - Still to come from the scope: LiDAR. The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and
   magnetometer cells left empty between readings. Its CUSUM threshold

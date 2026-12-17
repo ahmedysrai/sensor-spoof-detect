@@ -1297,3 +1297,53 @@ skid 20 % both 440/h).
 Before this the slow drag work assumed the wheel scale was perfect.
 Next is the scale as a filter state; expect an along-track drag to
 hide in it the way the sideways one hid in the hard-iron offset.
+
+## 2026-12-17
+
+Wheel speed scale error k as a filter state (`--wheel-scale-std`),
+against the detect defaults, each with its own threshold at 1 clean
+alarm an hour on seeds 2000-2199 (experiments/wheel_scale_state.py,
+11 min on 4 cores, run once). White GNSS, 10 Hz, 100 test seeds.
+
+```
+budget 1/h on 33 h of calibration logs
+clean alarms/h by radius error +0% / +2% / -2% / +5%
+no scale state  | threshold 10.75 | 0.7 / 1411.3 / 1418.8 / 5199.6
+scale sd 0.05   | threshold 10.75 | 0.7 / 0.7 / 0.7 / 0.7
+found from 60 s, fraction of 100 runs (median delay s)
+drag-along 0.05            | 1.00 (24) | 0.80 (44)
+drag-along 0.1             | 1.00 (13) | 1.00 (16)
+drag-along 0.2             | 1.00 (7) | 1.00 (8)
+drag-along 0.1 radius +2%  | 1.00 (26) | 1.00 (16)
+drag-across 0.1            | 0.98 (17) | 0.98 (17)
+jump 5                     | 1.00 (0) | 1.00 (0)
+```
+
+The state takes the radius error out completely, and the threshold
+did not have to move. I expected the along drag to hide in k the way
+the sideways drag hid in the hard-iron offset; it mostly does not.
+Only 0.05 m/s loses (0.80, 44 s against 1.00, 24 s). The +2 % row
+without the state is found later than on exact wheels because the
+radius lean and the drag point opposite ways (fast wheels put the fixes
+behind, the drag puts them ahead).
+
+Scratch on 4 seeds, 0.1 m/s along from 60 s: k ends at -0.030 to
+-0.051, close to -rate / median speed (-0.033 to -0.059), so the drag
+does go into k. It still alarms because k is constant and has 60 s of
+clean driving behind it, so it takes the change slowly.
+
+Scratch, 20 seeds, no magnetometer, 0.1 m/s along drag:
+
+```
+start  accel sd 0.2 (sim default) | accel sd 0.02 (near constant speed)
+60 s   found 1.00                 | found 1.00
+0 s    found 0.90                 | found 0.10
+```
+
+So the attack that beats the state is one that is there from power-on
+on a vehicle that holds its speed: k learns rate / speed from the
+start and nothing ever disagrees. The default simulated speed wanders
+(0.46 to 4.23 m/s over the four seeds checked), which is what tells a scale error (in
+proportion to speed) from a drag (constant rate). Left the option off
+by default: it costs 0.05 m/s along drags and there is no field log
+here to say how far real wheel radii are off.

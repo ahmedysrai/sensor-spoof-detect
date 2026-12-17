@@ -105,6 +105,7 @@ python experiments/gnss_error_states.py # about 10 min on 4 cores
 python experiments/drag_hiding.py       # about 15 min on 4 cores
 python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
 python experiments/wheel_slip.py        # about 3 min on 4 cores
+python experiments/wheel_scale_state.py # about 11 min on 4 cores
 ```
 
 ## Check a log
@@ -189,5 +190,10 @@ it looks like a slow drag along the track; 2 % gives about 1400 an
 hour, and a 2 s slip of 20 % once a minute about 440
 (`experiments/wheel_slip.py`).
 `spoofdet simulate --wheel-scale-error` and `--slip-per-min` write such
-logs. Until the filter estimates the wheel scale, calibrate it on the
-vehicle before trusting along-track alarms.
+logs. `spoofdet detect --wheel-scale-std 0.05` estimates the scale as
+one more filter state, which takes radius errors up to 5 % back to 0.7
+clean alarms an hour and still finds 0.1 m/s along-track drags that
+start after the filter has settled; 0.05 m/s drops from all runs to
+0.80 (`experiments/wheel_scale_state.py`). An along drag that is there
+from power-on, on a vehicle at a steady speed, can hide in the learned
+scale, so the option is off by default.
