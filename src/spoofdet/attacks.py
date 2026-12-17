@@ -38,3 +38,18 @@ def drag_across_track(fixes_m, t_s, t_start_s, rate_mps, vel_mps):
     left /= np.linalg.norm(left, axis=1, keepdims=True)
     step_s = np.diff(np.clip(t_s - t_start_s, 0.0, None), prepend=0.0)
     return fixes_m + np.cumsum(rate_mps * step_s[:, None] * left, axis=0)
+
+
+def drag_along_track(fixes_m, t_s, t_start_s, rate_mps, vel_mps):
+    """Pull the fixes ahead along the true track at `rate_mps`.
+
+    As drag_across_track, but each step adds rate * dt along the direction
+    of travel of `vel_mps[k]`, so the fixes run ahead of the vehicle
+    whichever way it turns. To wheel odometry this reads like a wheel
+    radius that is too small. A negative rate pulls them behind.
+    """
+    v = np.asarray(vel_mps, dtype=float)
+    # the left normal of (vn, -ve) is (ve, vn)
+    return drag_across_track(
+        fixes_m, t_s, t_start_s, rate_mps, np.column_stack([v[:, 1], -v[:, 0]])
+    )

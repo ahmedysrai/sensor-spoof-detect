@@ -21,7 +21,7 @@ import sys
 
 import numpy as np
 
-from spoofdet.attacks import drag_across_track, drag_off, jump
+from spoofdet.attacks import drag_across_track, drag_along_track, drag_off, jump
 from spoofdet.cusum import cusum
 from spoofdet.kf import mag_heading, run_gnss_odo_gyro_filter
 from spoofdet.sim import (
@@ -251,6 +251,8 @@ def cmd_simulate(args):
         z = drag_off(z, traj.t_s, args.attack_start_s, args.size)
     elif args.attack == "drag-across":
         z = drag_across_track(z, traj.t_s, args.attack_start_s, args.size, traj.vel_mps)
+    elif args.attack == "drag-along":
+        z = drag_along_track(z, traj.t_s, args.attack_start_s, args.size, traj.vel_mps)
     z[np.arange(len(z)) % every != 0] = np.nan
     cols = [traj.t_s, z[:, 0], z[:, 1], speed, yaw_rate]
     names = list(REQUIRED)
@@ -462,7 +464,7 @@ def build_parser():
     )
     s.add_argument(
         "--attack",
-        choices=["none", "jump", "drag", "drag-across"],
+        choices=["none", "jump", "drag", "drag-across", "drag-along"],
         default="none",
         help="GNSS spoofing profile (default none)",
     )
