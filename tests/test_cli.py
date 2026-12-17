@@ -233,3 +233,11 @@ def test_simulated_wheel_slip_changes_only_the_speed_column(tmp_path):
     # 0.2 of the true speed on a reading with 0.05 m/s noise
     assert 0.03 < slipping.mean() < 0.4
     assert np.all(np.abs(ratio[slipping] - 1.2) < 0.06)
+
+
+def test_detect_learns_wrong_wheel_radius_when_told(tmp_path, capsys):
+    log = str(tmp_path / "log.csv")
+    main(["simulate", log, "--duration-s", "300", "--wheel-scale-error", "0.02"])
+    assert main(["detect", log]) == 1
+    assert "along" in capsys.readouterr().out
+    assert main(["detect", log, "--wheel-scale-std", "0.05"]) == 0

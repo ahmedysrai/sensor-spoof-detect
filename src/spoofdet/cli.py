@@ -154,6 +154,8 @@ def detect(log, args):
     if args.gnss_corr_std > 0:
         kwargs["gnss_corr_std_m"] = args.gnss_corr_std
         kwargs["gnss_corr_time_s"] = args.gnss_corr_time_s
+    if args.wheel_scale_std > 0:
+        kwargs["wheel_scale_std"] = args.wheel_scale_std
     if args.gyro_offset_std_dps > 0:
         kwargs["bias_std_radps"] = np.deg2rad(args.gyro_offset_std_dps)
         kwargs["bias_rw_radps"] = args.gyro_offset_walk
@@ -311,6 +313,15 @@ def build_parser():
         default=0.05,
         metavar="MPS",
         help="wheel speed sd in m/s (default 0.05)",
+    )
+    d.add_argument(
+        "--wheel-scale-std",
+        type=float,
+        default=0.0,
+        metavar="F",
+        help="prior sd of a constant wheel speed scale error (a wrong wheel "
+        "radius), 0.02 for 2 %%, estimated as one more filter state; 0 to "
+        "take the scale as exact (default 0)",
     )
     d.add_argument(
         "--gyro-std",
