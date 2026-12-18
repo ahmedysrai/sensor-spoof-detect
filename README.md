@@ -10,6 +10,8 @@ noise density and zero-rate offset, a magnetometer with Bosch BMM150
 noise, a constant-velocity Kalman filter (an EKF once the speed is fused),
 a unicycle EKF that lets the gyro carry the heading, a per-step normalised
 innovation squared (NIS) gate and a two-sided CUSUM on the innovations.
+A 2D LiDAR scan simulator (Slamtec RPLIDAR A1M8 range limits) with a range
+shift and a fake object attack is in, but nothing checks the scans yet.
 
 With GNSS as the only sensor the gate catches a 15 m jump within about 2 s
 but misses a 1 m/s drag-off completely, even after it has pulled the track

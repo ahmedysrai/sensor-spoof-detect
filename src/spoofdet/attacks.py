@@ -1,10 +1,12 @@
-"""GNSS position spoofing profiles applied to logged fixes.
+"""Spoofing profiles applied to logged GNSS fixes and LiDAR scans.
 
-These change the position values a receiver reports. They do not model the
-RF side of spoofing.
+These change the values a sensor reports. They do not model the RF or
+optical side of spoofing.
 """
 
 import numpy as np
+
+from spoofdet.lidar import beam_angles
 
 
 def jump(fixes_m, t_s, t_start_s, offset_m):
@@ -53,3 +55,36 @@ def drag_along_track(fixes_m, t_s, t_start_s, rate_mps, vel_mps):
     return drag_across_track(
         fixes_m, t_s, t_start_s, rate_mps, np.column_stack([v[:, 1], -v[:, 0]])
     )
+
+
+def lidar_range_shift(ranges_m, scan_t_s, t_start_s, shift_m):
+    """Add `shift_m` to every return in scans from `t_start_s` on.
+
+    `ranges_m` is (m, n_beams) as from lidar.lidar_scans, NaN for no
+    return, and `scan_t_s` the scan times, (m,). A positive shift is what
+    a relay that sends the sensor's own pulses back late would cause:
+    every surface reads farther away. Beams with no return stay NaN.
+    """
+    out = np.array(ranges_m, dtype=float)
+    out[np.asarray(scan_t_s) >= t_start_s] += shift_m
+    return out
+
+
+def lidar_fake_object(ranges_m, scan_t_s, t_start_s, bearing_rad, width_rad, range_m):
+    """Put a fake object `range_m` away in scans from `t_start_s` on.
+
+    The object covers the beams within `width_rad` / 2 of `bearing_rad`,
+    counterclockwise from the vehicle's forward direction, so it stays at
+    the same place relative to the sensor however the vehicle moves (an
+    attacker aiming at the sensor, not placing something in the world).
+    The sensor keeps the first return, so a beam reads `range_m` only
+    where that is shorter than its real reading or it had no return.
+    """
+    out = np.array(ranges_m, dtype=float)
+    ang = beam_angles(out.shape[1])
+    off = np.angle(np.exp(1j * (ang - bearing_rad)))  # wrapped to +-pi
+    beams = np.abs(off) <= width_rad / 2
+    rows = np.asarray(scan_t_s) >= t_start_s
+    sub = out[np.ix_(rows, beams)]
+    out[np.ix_(rows, beams)] = np.where(np.isnan(sub) | (sub > range_m), range_m, sub)
+    return out

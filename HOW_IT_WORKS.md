@@ -713,7 +713,13 @@ the filter learns. Detect leaves the state off by default.
   error and takes the clean rate back to 0.7 an hour, but an along
   drag that runs from power-on at a steady speed then hides in the
   learned scale. Slip is not handled.
-- Still to come from the scope: LiDAR. The `spoofdet` command (README) runs the
+- LiDAR is simulated but not yet used: `lidar.py` casts a 2D scan
+  against a map of straight walls (RPLIDAR A1M8 range limits, noise
+  1 % of range assumed), and `attacks.py` has a range shift and a fake
+  object for the scans. No filter or detector reads the scans yet, and
+  the simulated trajectory wanders far outside any room, so a LiDAR
+  check needs a route that stays inside a mapped area first.
+- The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and
   magnetometer cells left empty between readings. Its CUSUM threshold
   is the 10 Hz one whatever the GNSS rate, and wheel speed and gyro still
