@@ -17,6 +17,7 @@ from spoofdet.sim import (
     gnss_fixes,
     gyro_yaw_rate,
     magnetometer,
+    simulate_in_room,
     simulate_trajectory,
     wheel_slip,
     wheel_speed,
@@ -690,3 +691,17 @@ def test_wheel_scale_state_sits_after_the_gnss_error_states():
     assert xs.shape[1] == 7
     assert xs[-1, 6] == pytest.approx(-0.03, abs=0.003)
     assert abs(np.mean(y[600:, 0])) < 0.15
+
+
+def test_room_trajectory_stays_inside_and_keeps_moving():
+    bounds = (0.0, 0.0, 10.0, 8.0)  # small: a 1.5 m/s vehicle has to slow to turn
+    for seed in range(5):
+        traj = simulate_in_room(np.random.default_rng(seed), 6000, bounds)
+        e, n = traj.pos_m.T
+        clearance = np.minimum.reduce([e, n, 10.0 - e, 8.0 - n])
+        assert clearance.min() > 1.0
+        speed = np.linalg.norm(traj.vel_mps, axis=1)
+        assert speed.min() >= 0.2
+        psi = np.unwrap(np.arctan2(traj.vel_mps[:, 1], traj.vel_mps[:, 0]))
+        assert np.abs(np.diff(psi)).max() <= 0.8 * DT_S + 1e-9
+        assert np.abs(np.diff(speed)).max() <= 1.0 * DT_S + 1e-9

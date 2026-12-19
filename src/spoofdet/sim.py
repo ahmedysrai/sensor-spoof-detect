@@ -150,3 +150,78 @@ def magnetometer(rng, traj, field_ut=25.0, noise_ut=0.6, offset_ut=(0.0, 0.0)):
     m = field_ut * np.column_stack([np.sin(psi), np.cos(psi)])
     m += np.asarray(offset_ut, dtype=float)
     return m + rng.normal(0.0, noise_ut, size=m.shape)
+
+
+def simulate_in_room(
+    rng,
+    n_steps,
+    bounds_m,
+    dt_s=0.1,
+    speed_mps=1.5,
+    speed_std_mps=0.3,
+    speed_time_s=20.0,
+    turn_std_radps=0.15,
+    turn_time_s=3.0,
+    margin_m=2.5,
+    lookahead_s=3.0,
+    slow_mps=0.8,
+    max_accel_mps2=1.0,
+    max_turn_radps=0.8,
+):
+    """A vehicle that wanders inside a rectangular area without leaving it.
+
+    `bounds_m` is (e_min, n_min, e_max, n_max), as for lidar.box_walls.
+    simulate_trajectory drifts off without limit, which is no use against
+    a LiDAR map, so here the motion is steered. Speed and turn rate are
+    each a first-order Gauss-Markov process (sd and correlation time as
+    given, speed around `speed_mps`). When the point `lookahead_s` ahead
+    falls within `margin_m` of a wall, the vehicle slows towards
+    `slow_mps` and adds a turn towards the centre of the area,
+    proportional to the heading error. Speed changes by at most
+    `max_accel_mps2` and the turn rate is limited to `max_turn_radps`
+    (0.8 rad/s is a 1 m turn radius at 0.8 m/s). Speed stays above
+    0.2 m/s so the heading, taken from the velocity as elsewhere in this
+    module, is always defined. All the figures are assumptions for a small
+    indoor robot.
+
+    The heading starts at random and the vehicle at the centre. Returns a
+    Trajectory with the same step convention as simulate_trajectory.
+    """
+    e_min, n_min, e_max, n_max = bounds_m
+    centre = np.array([(e_min + e_max) / 2, (n_min + n_max) / 2])
+    a_v = np.exp(-dt_s / speed_time_s)
+    a_r = np.exp(-dt_s / turn_time_s)
+    w_v = rng.normal(0.0, speed_std_mps * np.sqrt(1 - a_v * a_v), size=n_steps)
+    w_r = rng.normal(0.0, turn_std_radps * np.sqrt(1 - a_r * a_r), size=n_steps)
+    pos = np.zeros((n_steps, 2))
+    vel = np.zeros((n_steps, 2))
+    pos[0] = centre
+    psi = rng.uniform(-np.pi, np.pi)
+    speed = speed_mps
+    dv = 0.0  # speed deviation from speed_mps
+    r = 0.0  # random part of the turn rate
+    dv_max = max_accel_mps2 * dt_s
+    for k in range(n_steps):
+        if k > 0:
+            dv = a_v * dv + w_v[k]
+            r = a_r * r + w_r[k]
+            ahead = pos[k - 1] + lookahead_s * speed * np.array(
+                [np.cos(psi), np.sin(psi)]
+            )
+            near = (
+                ahead[0] < e_min + margin_m
+                or ahead[0] > e_max - margin_m
+                or ahead[1] < n_min + margin_m
+                or ahead[1] > n_max - margin_m
+            )
+            want = max(min(speed_mps + dv, slow_mps) if near else speed_mps + dv, 0.2)
+            turn = r
+            if near:
+                d = centre - pos[k - 1]
+                to_c = np.arctan2(d[1], d[0])
+                turn += 2.0 * np.angle(np.exp(1j * (to_c - psi)))
+            psi += np.clip(turn, -max_turn_radps, max_turn_radps) * dt_s
+            pos[k] = pos[k - 1] + vel[k - 1] * dt_s
+            speed = float(np.clip(want, speed - dv_max, speed + dv_max))
+        vel[k] = speed * np.array([np.cos(psi), np.sin(psi)])
+    return Trajectory(np.arange(n_steps) * dt_s, pos, vel)
