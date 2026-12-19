@@ -1347,3 +1347,45 @@ start and nothing ever disagrees. The default simulated speed wanders
 proportion to speed) from a drag (constant rate). Left the option off
 by default: it costs 0.05 m/s along drags and there is no field log
 here to say how far real wheel radii are off.
+
+## 2026-12-19
+
+First LiDAR check, the crude version: per-beam residuals of each scan
+against the map, from the true pose and from the gyro filter's pose
+(experiments/lidar_residuals.py, 30 s on 4 cores, run once). The old
+trajectory left any room within a minute, so the vehicle now wanders
+in a 20 m x 15 m room (sim.simulate_in_room). 20 seeds, 600 s, scans
+at 5 Hz, attacks from 300 s, "flagged" against the largest clean value
+over 57 000 scans.
+
+```
+pose error from 30 s, rms: 0.111 m, 0.35 deg
+                     | true pose                 | filter pose
+clean |median z| max | 0.34                      | 7.96
+clean short max      | 0                         | 15
+attack               | med z | flag  | short | flag  | med z | flag  | short | flag
+shift 0.05 m         |  0.84 | 1.000 |     0 | 0.000 |  0.83 | 0.000 |     0 | 0.000
+shift 0.1 m          |  1.66 | 1.000 |     0 | 0.000 |  1.65 | 0.000 |     0 | 0.000
+shift 0.3 m          |  4.76 | 1.000 |     0 | 0.000 |  4.74 | 0.033 |     0 | 0.000
+object 1.5 m 20 deg  | -0.09 | 0.001 |    20 | 0.978 | -0.12 | 0.000 |    20 | 0.829
+object 4 m 5 deg     | -0.02 | 0.000 |     5 | 0.895 | -0.02 | 0.000 |     5 | 0.000
+```
+
+From the true pose the scan alone gives a 5 cm range shift away on
+every scan, and a fake object on most of them. From the filter's pose
+it gives almost nothing: 0.11 m and 0.35 deg of pose error are 2 to 3
+noise sd on a beam 5 m away, so the clean median residual reaches 8 and
+up to 15 clean beams read more than 10 sd short. A 0.3 m shift is
+flagged on 3 % of scans and the 5-beam object never. The 2 % of scans
+that miss the large object from the true pose were not looked into.
+
+The filter's acceleration sd had to go from 0.2 to 0.5 m/s^2 for this
+route; with 0.2 the mean NIS was 3.6 to 4.1 on ten 300 s runs in a
+30 m x 20 m room (the vehicle slows and turns hard near walls).
+
+In a closed room no pose error makes every beam longer: moving away
+from one wall brings the opposite one closer. So a range shift should
+be separable from pose error by fitting both per scan, a pose
+correction (east, north, heading) and a common shift, by least squares
+over the beams. That is the next step, before anything goes into the
+filter or the CUSUM.

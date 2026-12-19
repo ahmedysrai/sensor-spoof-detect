@@ -11,7 +11,10 @@ noise, a constant-velocity Kalman filter (an EKF once the speed is fused),
 a unicycle EKF that lets the gyro carry the heading, a per-step normalised
 innovation squared (NIS) gate and a two-sided CUSUM on the innovations.
 A 2D LiDAR scan simulator (Slamtec RPLIDAR A1M8 range limits) with a range
-shift and a fake object attack is in, but nothing checks the scans yet.
+shift and a fake object attack is in. Checked against the map from the
+filter's pose, the scans do not yet show a 0.3 m range shift, because
+the pose error is larger than the LiDAR noise
+(`experiments/lidar_residuals.py`).
 
 With GNSS as the only sensor the gate catches a 15 m jump within about 2 s
 but misses a 1 m/s drag-off completely, even after it has pulled the track
@@ -108,6 +111,7 @@ python experiments/drag_hiding.py       # about 15 min on 4 cores
 python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
 python experiments/wheel_slip.py        # about 3 min on 4 cores
 python experiments/wheel_scale_state.py # about 11 min on 4 cores
+python experiments/lidar_residuals.py   # about 30 s on 4 cores
 ```
 
 ## Check a log
