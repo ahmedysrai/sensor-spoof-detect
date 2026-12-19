@@ -1,6 +1,14 @@
 import numpy as np
+import pytest
 
-from spoofdet.lidar import beam_angles, box_walls, lidar_scans, scan_ranges
+from spoofdet.attacks import lidar_fake_object, lidar_range_shift
+from spoofdet.lidar import (
+    beam_angles,
+    box_walls,
+    lidar_scans,
+    scan_ranges,
+    scan_residuals,
+)
 from spoofdet.sim import Trajectory
 
 ROOM = box_walls(-4.0, -3.0, 6.0, 5.0)
@@ -66,3 +74,37 @@ def test_scans_follow_the_trajectory():
     np.testing.assert_array_equal(idx, [0, 3, 6, 9])
     np.testing.assert_allclose(r[:, 0], 6.0 - pos[idx, 0])
     assert beam_angles(4)[1] == np.pi / 2
+
+
+def test_residuals_from_the_true_pose_are_the_scaled_noise():
+    rng = np.random.default_rng(2)
+    n = 2000
+    pos = np.tile([1.0, 0.5], (n, 1))
+    traj = Trajectory(np.arange(n) * 0.1, pos, np.tile([0.0, 1.0], (n, 1)))
+    _, r = lidar_scans(rng, traj, ROOM, every=1, n_beams=36, noise_frac=0.01)
+    z = np.array([scan_residuals(s, (1.0, 0.5), np.pi / 2, ROOM) for s in r])
+    assert not np.isnan(z).any()
+    assert abs(z.mean()) < 0.01
+    assert z.std() == pytest.approx(1.0, rel=0.02)
+
+
+def test_range_shift_and_fake_object_show_in_the_residuals():
+    scan = scan_ranges((0.0, 0.0), 0.0, ROOM, n_beams=8)[None, :]
+    shifted = lidar_range_shift(scan, [0.0], 0.0, 0.3)[0]
+    z = scan_residuals(shifted, (0.0, 0.0), 0.0, ROOM)
+    # 0.3 m on beam 0 (6 m away, sd 6 cm) and beam 6 (3 m, sd 3 cm)
+    np.testing.assert_allclose(z[[0, 6]], [5.0, 10.0])
+    faked = lidar_fake_object(scan, [0.0], 0.0, 0.0, 0.1, 1.5)[0]
+    z = scan_residuals(faked, (0.0, 0.0), 0.0, ROOM)
+    assert z[0] == pytest.approx((1.5 - 6.0) / 0.06)
+    np.testing.assert_allclose(z[1:], 0.0, atol=1e-12)
+
+
+def test_beam_without_a_return_has_no_residual():
+    wall = np.array([[5.0, -1.0, 5.0, 1.0]])
+    scan = scan_ranges((0.0, 0.0), 0.0, wall, n_beams=4)
+    z = scan_residuals(scan, (0.0, 0.0), 0.0, wall)
+    assert z[0] == 0.0 and np.isnan(z[1:]).all()
+    # a return where the map has none, and the other way round
+    scan[[0, 1]] = [np.nan, 2.0]
+    assert np.isnan(scan_residuals(scan, (0.0, 0.0), 0.0, wall)[:2]).all()

@@ -89,3 +89,27 @@ def lidar_scans(
     ).reshape(len(idx), n_beams)
     noise = rng.normal(0.0, 1.0, size=r.shape)
     return idx, r + noise_frac * r * noise
+
+
+def scan_residuals(
+    ranges_m,
+    pos_m,
+    heading_rad,
+    walls_m,
+    noise_frac=0.01,
+    max_range_m=12.0,
+    min_range_m=0.15,
+):
+    """Measured minus expected range per beam, over the expected noise sd.
+
+    The expected scan is the one the map gives from the pose (`pos_m`,
+    `heading_rad`), usually the filter's estimate, so the residuals carry
+    the pose error as well as the sensor noise; nothing here allows for
+    the first. `ranges_m` is one scan, (n_beams,). Returns (n_beams,),
+    NaN where the measured or the expected beam has no return.
+    """
+    r = np.asarray(ranges_m, dtype=float)
+    expected = scan_ranges(
+        pos_m, heading_rad, walls_m, len(r), max_range_m, min_range_m
+    )
+    return (r - expected) / (noise_frac * expected)
