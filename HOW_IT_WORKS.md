@@ -181,6 +181,7 @@ python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
 python experiments/wheel_slip.py        # about 3 min on 4 cores
 python experiments/wheel_scale_state.py # about 11 min on 4 cores
 python experiments/lidar_residuals.py   # about 30 s on 4 cores
+python experiments/lidar_scan_fit.py    # about 3 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -721,7 +722,15 @@ the filter learns. Detect leaves the state off by default.
   route that stays inside a rectangular room. Per-beam residuals
   against the map find a 5 cm shift from the true pose, but from the
   filter's pose (0.11 m, 0.35 deg rms) not even 0.3 m (NOTES.md
-  2026-12-19). Neither the filter nor the CUSUM reads the scans yet.
+  2026-12-19). `lidar.fit_scan` fits a pose correction and a common
+  range shift to each scan first; in a closed room no pose change
+  lengthens every beam, so the two separate. From the filter's pose
+  the fitted shift then finds a 5 cm shift on 0.95 of scans and 0.1 m
+  on all, with no clean scan over the threshold, and the corrected
+  pose is within 1 cm and 0.05 deg (NOTES.md 2026-12-20). A fake
+  object pulls the fitted shift negative, since the fit has no way to
+  leave its beams out. Neither the filter nor the CUSUM reads the
+  scans yet.
 - The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and
   magnetometer cells left empty between readings. Its CUSUM threshold

@@ -1389,3 +1389,44 @@ be separable from pose error by fitting both per scan, a pose
 correction (east, north, heading) and a common shift, by least squares
 over the beams. That is the next step, before anything goes into the
 filter or the CUSUM.
+
+## 2026-12-20
+
+Per-scan fit before the residual check (lidar.fit_scan): Gauss-Newton
+for a pose correction (east, north, heading) and one range shift common
+to all beams, weighted by the 1 % range noise, three steps from the
+filter's pose, derivatives by central differences on the ray cast.
+experiments/lidar_scan_fit.py, same 20 seeds and room as 12-19, 3 min
+on 4 cores, run once. Per scan: fitted shift over its sd, and beams
+more than 10 sd short after the fit; flagged against the largest clean
+value from 30 s on.
+
+```
+clean pose error from 30 s, rms: filter 0.111 m 0.36 deg, after fit 0.011 m 0.05 deg
+clean |shift z| p50/p99/p99.9/max: 0.68 2.60 3.30 4.21; short count max 0
+attack               | shift z after | flagged | short after | flagged
+none                 |          0.00 |   0.000 |           0 |   0.000
+shift 0.05 m         |          6.67 |   0.950 |           0 |   0.000
+shift 0.1 m          |         13.43 |   1.000 |           0 |   0.000
+shift 0.3 m          |         40.36 |   1.000 |           0 |   0.000
+object 1.5 m 20 deg  |        -26.11 |   0.957 |          30 |   0.960
+object 4 m 5 deg     |         -4.32 |   0.711 |           5 |   0.898
+```
+
+It works as hoped for the shift: from the filter's pose a 5 cm shift
+is now flagged on 95 % of scans (12-19: a 0.3 m one on 3 %), and the
+clean shift z looks close to unit normal (p99 2.60 against 2.58 for a
+normal) with a max of 4.2 over 57 000 scans. The fit also takes the
+pose error down tenfold, so the short-beam count from the fitted pose
+flags the two objects on 0.96 and 0.90 of scans, close to the
+true-pose figures of 12-19 (0.98 and 0.90).
+
+The fake object leaks into the shift: its beams pull the shift
+negative (median z -26 for the 20 deg object), and the 30 beams
+counted short for a 21-beam object show it also tilts the pose. So a
+negative shift alarm cannot be read as a range shift on its own. Two
+ways to keep them apart: refit without the beams flagged short (one
+more pass), or a robust weight per beam. Neither tried yet.
+
+Assumes the map is right and the walls are the only things in the
+room; a real person or box in view would look like a fake object.
