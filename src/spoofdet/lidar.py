@@ -113,3 +113,66 @@ def scan_residuals(
         pos_m, heading_rad, walls_m, len(r), max_range_m, min_range_m
     )
     return (r - expected) / (noise_frac * expected)
+
+
+def fit_scan(
+    ranges_m,
+    pos_m,
+    heading_rad,
+    walls_m,
+    noise_frac=0.01,
+    max_range_m=12.0,
+    min_range_m=0.15,
+    n_iter=3,
+):
+    """Fit a pose correction and a common range shift to one scan.
+
+    Model: measured range = map range from (pos + dpos, heading + dpsi)
+    + shift + noise with sd `noise_frac` times the map range. Solved by
+    weighted Gauss-Newton from the given pose, `n_iter` steps, with the
+    range derivatives taken by central differences on `scan_ranges` (a
+    beam that changes wall between the two sides of a corner gets a
+    wrong derivative; with steps of 1e-4 m and 1e-5 rad that is rare).
+    In a closed room no pose change lengthens every beam, so the shift
+    and the pose are separable. Facing a single wall they are only
+    weakly so (moving towards it shortens beam i by 1 / cos of its angle
+    to the wall normal, close to a constant near the normal), and the fit
+    returns a larger `shift_sd_m`.
+
+    Beams with no measured or no map return are left out. Returns
+    (dpos_m (2,), dpsi_rad, shift_m, shift_sd_m, z), where `z` is the
+    residual per beam after the fit over the noise sd, (n_beams,), NaN for
+    beams left out, and `shift_sd_m` comes from the fit's covariance.
+    """
+    r = np.asarray(ranges_m, dtype=float)
+    p = np.array(pos_m, dtype=float)
+    psi = float(heading_rad)
+    n = len(r)
+
+    def ranges(q, h):
+        return scan_ranges(q, h, walls_m, n, max_range_m, min_range_m)
+
+    theta = np.zeros(4)  # de, dn, dpsi, shift
+    for _ in range(n_iter):
+        q, h = p + theta[:2], psi + theta[2]
+        expected = ranges(q, h)
+        cols = []
+        for k, step in ((0, 1e-4), (1, 1e-4), (2, 1e-5)):
+            dq = np.zeros(2)
+            if k < 2:
+                dq[k] = step
+                plus, minus = ranges(q + dq, h), ranges(q - dq, h)
+            else:
+                plus, minus = ranges(q, h + step), ranges(q, h - step)
+            cols.append((plus - minus) / (2.0 * step))
+        J = np.column_stack(cols + [np.ones(n)])
+        ok = np.isfinite(r) & np.isfinite(expected) & np.isfinite(J).all(axis=1)
+        w = 1.0 / (noise_frac * expected[ok])
+        A = J[ok] * w[:, None]
+        e = (r[ok] - expected[ok] - theta[3]) * w
+        delta, *_ = np.linalg.lstsq(A, e, rcond=None)
+        theta += delta
+    expected = ranges(p + theta[:2], psi + theta[2])
+    z = (r - expected - theta[3]) / (noise_frac * expected)
+    cov = np.linalg.pinv(A.T @ A)
+    return theta[:2], theta[2], theta[3], float(np.sqrt(cov[3, 3])), z

@@ -5,6 +5,7 @@ from spoofdet.attacks import lidar_fake_object, lidar_range_shift
 from spoofdet.lidar import (
     beam_angles,
     box_walls,
+    fit_scan,
     lidar_scans,
     scan_ranges,
     scan_residuals,
@@ -108,3 +109,43 @@ def test_beam_without_a_return_has_no_residual():
     # a return where the map has none, and the other way round
     scan[[0, 1]] = [np.nan, 2.0]
     assert np.isnan(scan_residuals(scan, (0.0, 0.0), 0.0, wall)[:2]).all()
+
+
+def test_fit_recovers_pose_error_and_range_shift():
+    true_pos, true_psi = np.array([1.0, 0.5]), 0.3
+    scan = scan_ranges(true_pos, true_psi, ROOM) + 0.2
+    dpos, dpsi, shift, shift_sd, z = fit_scan(
+        scan, true_pos + [0.15, -0.1], true_psi - 0.01, ROOM
+    )
+    np.testing.assert_allclose(dpos, [-0.15, 0.1], atol=1e-4)
+    assert dpsi == pytest.approx(0.01, abs=1e-5)
+    assert shift == pytest.approx(0.2, abs=1e-4)
+    # 360 beams 3 to 7 m away with 1 % noise pin the shift to a few mm
+    assert 0.001 < shift_sd < 0.01
+    np.testing.assert_allclose(z, 0.0, atol=0.01)
+
+
+def test_fit_from_the_true_pose_gives_noise_sized_numbers():
+    rng = np.random.default_rng(3)
+    pos, psi = np.array([-1.0, 2.0]), -2.0
+    shifts = []
+    for _ in range(200):
+        r = scan_ranges(pos, psi, ROOM, n_beams=90)
+        dpos, _, shift, shift_sd, _ = fit_scan(
+            r + 0.01 * r * rng.normal(size=r.shape), pos, psi, ROOM
+        )
+        assert np.abs(dpos).max() < 0.1
+        shifts.append(shift / shift_sd)
+    assert np.std(shifts) == pytest.approx(1.0, rel=0.15)
+    assert abs(np.mean(shifts)) < 0.2
+
+
+def test_shift_facing_one_wall_is_poorly_separated_from_pose():
+    # facing a single long wall, moving towards it shortens the beams
+    # near the wall normal by nearly the same amount, like a negative shift
+    wall = np.array([[5.0, -20.0, 5.0, 20.0]])
+    scan = scan_ranges((0.0, 0.0), 0.0, wall)
+    *_, shift_sd, _ = fit_scan(scan, (0.0, 0.0), 0.0, wall)
+    room = scan_ranges((0.0, 0.0), 0.0, ROOM)
+    *_, room_sd, _ = fit_scan(room, (0.0, 0.0), 0.0, ROOM)
+    assert shift_sd > 5 * room_sd
