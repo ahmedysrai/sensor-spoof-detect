@@ -124,6 +124,7 @@ def fit_scan(
     max_range_m=12.0,
     min_range_m=0.15,
     n_iter=3,
+    drop_below_z=None,
 ):
     """Fit a pose correction and a common range shift to one scan.
 
@@ -139,10 +140,22 @@ def fit_scan(
     to the wall normal, close to a constant near the normal), and the fit
     returns a larger `shift_sd_m`.
 
+    With `drop_below_z` set (e.g. -10), the beams whose residual after
+    the fit is below it, i.e. much shorter than the map, are left out and
+    the fit runs `n_iter` more steps from where it got to. Something in
+    front of the sensor that the map lacks (a fake object, or a real box)
+    then stops pulling the shift negative and the pose towards it. Only
+    short beams are dropped: an object in the way can only shorten a
+    beam, and dropping long beams too would hide part of a range shift
+    instead of reporting it. The refit is skipped if fewer than 10 beams
+    remain.
+
     Beams with no measured or no map return are left out. Returns
     (dpos_m (2,), dpsi_rad, shift_m, shift_sd_m, z), where `z` is the
     residual per beam after the fit over the noise sd, (n_beams,), NaN for
-    beams left out, and `shift_sd_m` comes from the fit's covariance.
+    beams with no measured or map return (dropped short beams keep theirs,
+    so they can still be counted), and `shift_sd_m` comes from the fit's
+    covariance.
     """
     r = np.asarray(ranges_m, dtype=float)
     p = np.array(pos_m, dtype=float)
@@ -152,7 +165,31 @@ def fit_scan(
     def ranges(q, h):
         return scan_ranges(q, h, walls_m, n, max_range_m, min_range_m)
 
+    def residuals(theta):
+        expected = ranges(p + theta[:2], psi + theta[2])
+        return (r - expected - theta[3]) / (noise_frac * expected)
+
     theta = np.zeros(4)  # de, dn, dpsi, shift
+    use = np.isfinite(r)
+    theta, A = _gauss_newton(r, use, theta, p, psi, ranges, noise_frac, n_iter)
+    z = residuals(theta)
+    if drop_below_z is not None:
+        keep = use & ~(z < drop_below_z)
+        if np.sum(keep & np.isfinite(z)) >= 10 and not keep[use].all():
+            theta, A = _gauss_newton(r, keep, theta, p, psi, ranges, noise_frac, n_iter)
+            z = residuals(theta)
+    cov = np.linalg.pinv(A.T @ A)
+    return theta[:2], theta[2], theta[3], float(np.sqrt(cov[3, 3])), z
+
+
+def _gauss_newton(r, use, theta, p, psi, ranges, noise_frac, n_iter):
+    """`n_iter` weighted Gauss-Newton steps for fit_scan on beams `use`.
+
+    Returns the updated (de, dn, dpsi, shift) and the last weighted
+    Jacobian, for the covariance.
+    """
+    theta = theta.copy()
+    n = len(r)
     for _ in range(n_iter):
         q, h = p + theta[:2], psi + theta[2]
         expected = ranges(q, h)
@@ -166,13 +203,10 @@ def fit_scan(
                 plus, minus = ranges(q, h + step), ranges(q, h - step)
             cols.append((plus - minus) / (2.0 * step))
         J = np.column_stack(cols + [np.ones(n)])
-        ok = np.isfinite(r) & np.isfinite(expected) & np.isfinite(J).all(axis=1)
+        ok = use & np.isfinite(expected) & np.isfinite(J).all(axis=1)
         w = 1.0 / (noise_frac * expected[ok])
         A = J[ok] * w[:, None]
         e = (r[ok] - expected[ok] - theta[3]) * w
         delta, *_ = np.linalg.lstsq(A, e, rcond=None)
         theta += delta
-    expected = ranges(p + theta[:2], psi + theta[2])
-    z = (r - expected - theta[3]) / (noise_frac * expected)
-    cov = np.linalg.pinv(A.T @ A)
-    return theta[:2], theta[2], theta[3], float(np.sqrt(cov[3, 3])), z
+    return theta, A

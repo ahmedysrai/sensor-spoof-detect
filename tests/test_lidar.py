@@ -149,3 +149,21 @@ def test_shift_facing_one_wall_is_poorly_separated_from_pose():
     room = scan_ranges((0.0, 0.0), 0.0, ROOM)
     *_, room_sd, _ = fit_scan(room, (0.0, 0.0), 0.0, ROOM)
     assert shift_sd > 5 * room_sd
+
+
+def test_refit_without_short_beams_ignores_a_fake_object():
+    pos, psi = np.array([1.0, 0.5]), 0.3
+    scan = scan_ranges(pos, psi, ROOM)
+    fake = lidar_fake_object(scan[None], [1.0], 0.0, 0.0, np.deg2rad(30.0), 1.5)[0]
+    start = pos + [0.1, -0.05], psi - 0.005
+    # one pass: the 31 fake beams drag the pose and the shift with them
+    dpos, _, shift, _, z = fit_scan(fake, *start, ROOM)
+    assert np.abs(dpos - [-0.1, 0.05]).max() > 0.3
+    assert shift < -0.1
+    dpos, dpsi, shift, _, z = fit_scan(fake, *start, ROOM, drop_below_z=-10.0)
+    np.testing.assert_allclose(dpos, [-0.1, 0.05], atol=1e-4)
+    assert dpsi == pytest.approx(0.005, abs=1e-5)
+    assert shift == pytest.approx(0.0, abs=1e-4)
+    # the dropped beams still carry their residuals, so they can be counted
+    assert np.sum(z < -10.0) == 31
+    np.testing.assert_allclose(z[z > -10.0], 0.0, atol=0.01)
