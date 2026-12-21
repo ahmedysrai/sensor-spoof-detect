@@ -11,7 +11,7 @@ the count of beams more than 10 sd short of the map after the fit.
 seeds, as before. Also prints the pose error before and after the
 fit's correction, and per attack the rms position error after it.
 Each table is printed twice: one fit pass, then with
-drop_below_z = -10 (refit without the beams that read short).
+drop_below_z = -10 (beams that read short left out of the fit).
 
     pip install -e .
     python experiments/lidar_scan_fit.py
@@ -90,7 +90,7 @@ def main():
     pre = (t >= 30.0) & (t < 300.0)
     post = t >= 300.0
     for drop in (None, SHORT_Z):
-        print("one fit pass" if drop is None else f"refit without z < {drop:g}")
+        print("one fit pass" if drop is None else f"short beams dropped, z < {drop:g}")
         table(out, t, pre, post, drop)
 
 
