@@ -1430,3 +1430,60 @@ more pass), or a robust weight per beam. Neither tried yet.
 
 Assumes the map is right and the walls are the only things in the
 room; a real person or box in view would look like a fake object.
+
+## 2026-12-21
+
+Fake object leaking into the scan fit (12-20). lidar.fit_scan now takes
+drop_below_z: beams with a residual below it are left out of the fit.
+First try dropped them only after a full one-pass fit and refitted from
+there. A scratch run over 8 seeds (20 deg object at 1.5 m, every third
+scan from 300 s) showed why that is not enough: the first pass is
+pulled a median 1.4 m off, so real beams read short too, and 13 % of
+refits ended more than 0.1 m out, a few outside the room with no beams
+left. Second version drops short beams from the start pose before the
+first pass, then remakes the set from the fitted pose and refits if it
+changed (which puts back real beams that were short only because the
+start pose was off). Same scratch run: 0.1 % over 0.1 m.
+
+experiments/lidar_scan_fit.py now prints its table for both, same 20
+seeds and room as 12-19 and 12-20, 7 min on 4 cores, run once. The
+"pose err m" column is the rms position error after the fit's
+correction.
+
+```
+one fit pass
+clean pose error from 30 s, rms: filter 0.111 m 0.36 deg, after fit 0.011 m 0.05 deg
+clean |shift z| p50/p99/p99.9/max: 0.68 2.60 3.30 4.21; short count max 0
+attack               | shift z after | flagged | short after | flagged | pose err m
+none                 |          0.00 |   0.000 |           0 |   0.000 |      0.011
+shift 0.05 m         |          6.67 |   0.950 |           0 |   0.000 |      0.011
+shift 0.1 m          |         13.43 |   1.000 |           0 |   0.000 |      0.011
+shift 0.3 m          |         40.36 |   1.000 |           0 |   0.000 |      0.011
+object 1.5 m 20 deg  |        -26.11 |   0.957 |          30 |   0.960 |      2.425
+object 4 m 5 deg     |         -4.32 |   0.711 |           5 |   0.898 |      0.226
+short beams dropped, z < -10
+clean pose error from 30 s, rms: filter 0.111 m 0.36 deg, after fit 0.011 m 0.05 deg
+clean |shift z| p50/p99/p99.9/max: 0.68 2.60 3.30 4.21; short count max 0
+attack               | shift z after | flagged | short after | flagged | pose err m
+none                 |          0.00 |   0.000 |           0 |   0.000 |      0.011
+shift 0.05 m         |          6.67 |   0.950 |           0 |   0.000 |      0.011
+shift 0.1 m          |         13.43 |   1.000 |           0 |   0.000 |      0.011
+shift 0.3 m          |         40.36 |   1.000 |           0 |   0.000 |      0.011
+object 1.5 m 20 deg  |         -0.00 |   0.002 |          20 |   0.978 |      0.066
+object 4 m 5 deg     |          0.00 |   0.000 |           5 |   0.894 |      0.011
+```
+
+Clean scans and the range shifts are identical in both tables: no
+clean beam is ever 10 sd short, so nothing is dropped there. With the
+drop the two attacks land in different numbers: a range shift moves
+the shift z and never the short count, an object moves the short count
+and (nearly) never the shift. The one-pass pose error of 2.4 m rms
+under the 20 deg object also shows the old fit was not usable as a
+pose correction while an object was in view; with the drop it is
+0.066 m, still above the clean 0.011 m; the scratch run had 0.1 % of
+scans over 0.1 m (max 3.3 m), which would make an rms like that. Which
+scans those are is not looked at yet. The 20 deg object
+now counts 20 short beams, not 30: the extra 10 before were real beams
+made short by the tilted pose.
+
+Next question is how these two per-scan numbers feed the alarm.

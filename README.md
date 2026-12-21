@@ -16,7 +16,9 @@ map from the filter's pose, the scans miss a 0.3 m range shift, because
 the pose error is larger than the LiDAR noise
 (`experiments/lidar_residuals.py`). Fitting a pose correction and a
 common shift to each scan first finds a 5 cm shift on 95 % of scans
-with no clean scan flagged (`experiments/lidar_scan_fit.py`).
+with no clean scan flagged, and leaving out the beams that read far
+short of the map keeps a fake object from pulling the fit, so the two
+attacks show up in different numbers (`experiments/lidar_scan_fit.py`).
 
 With GNSS as the only sensor the gate catches a 15 m jump within about 2 s
 but misses a 1 m/s drag-off completely, even after it has pulled the track
@@ -114,7 +116,7 @@ python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
 python experiments/wheel_slip.py        # about 3 min on 4 cores
 python experiments/wheel_scale_state.py # about 11 min on 4 cores
 python experiments/lidar_residuals.py   # about 30 s on 4 cores
-python experiments/lidar_scan_fit.py    # about 3 min on 4 cores
+python experiments/lidar_scan_fit.py    # about 7 min on 4 cores
 ```
 
 ## Check a log
