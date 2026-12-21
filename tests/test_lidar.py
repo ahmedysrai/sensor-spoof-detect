@@ -151,19 +151,40 @@ def test_shift_facing_one_wall_is_poorly_separated_from_pose():
     assert shift_sd > 5 * room_sd
 
 
-def test_refit_without_short_beams_ignores_a_fake_object():
+@pytest.mark.parametrize("width_deg, range_m", [(30.0, 1.5), (90.0, 1.0)])
+def test_refit_without_short_beams_ignores_a_fake_object(width_deg, range_m):
     pos, psi = np.array([1.0, 0.5]), 0.3
     scan = scan_ranges(pos, psi, ROOM)
-    fake = lidar_fake_object(scan[None], [1.0], 0.0, 0.0, np.deg2rad(30.0), 1.5)[0]
+    fake = lidar_fake_object(
+        scan[None], [1.0], 0.0, 0.0, np.deg2rad(width_deg), range_m
+    )[0]
+    n_fake = np.sum(fake < scan)
     start = pos + [0.1, -0.05], psi - 0.005
-    # one pass: the 31 fake beams drag the pose and the shift with them
+    # one pass: the fake beams drag the pose and the shift with them
     dpos, _, shift, _, z = fit_scan(fake, *start, ROOM)
     assert np.abs(dpos - [-0.1, 0.05]).max() > 0.3
     assert shift < -0.1
+    # the wide object pulls a one-pass fit so far that dropping short beams
+    # only after it would drop real ones too; they go before the first pass
     dpos, dpsi, shift, _, z = fit_scan(fake, *start, ROOM, drop_below_z=-10.0)
     np.testing.assert_allclose(dpos, [-0.1, 0.05], atol=1e-4)
     assert dpsi == pytest.approx(0.005, abs=1e-5)
     assert shift == pytest.approx(0.0, abs=1e-4)
     # the dropped beams still carry their residuals, so they can be counted
-    assert np.sum(z < -10.0) == 31
+    assert np.sum(z < -10.0) == n_fake
     np.testing.assert_allclose(z[z > -10.0], 0.0, atol=0.01)
+
+
+def test_refit_takes_back_beams_that_only_the_start_pose_made_short():
+    # 0.6 m off at the start, the beams towards the near walls read well
+    # over 10 sd short and are dropped before the first pass; once the
+    # pose is fitted they agree with the map and go back into the fit
+    pos, psi = np.array([1.0, 0.5]), 0.3
+    scan = scan_ranges(pos, psi, ROOM)
+    start = pos + [-0.6, 0.0], psi
+    assert np.sum(scan_residuals(scan, *start, ROOM) < -10.0) > 30
+    full = fit_scan(scan, *start, ROOM)
+    dpos, _, _, shift_sd, z = fit_scan(scan, *start, ROOM, drop_below_z=-10.0)
+    np.testing.assert_allclose(dpos, [0.6, 0.0], atol=1e-4)
+    assert shift_sd == pytest.approx(full[3], rel=1e-6)
+    np.testing.assert_allclose(z, 0.0, atol=0.01)
