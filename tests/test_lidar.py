@@ -206,6 +206,16 @@ def test_object_in_front_of_open_space_is_short_and_left_out_of_the_fit():
     np.testing.assert_array_equal(z < -10.0, covered)
 
 
+def test_no_beam_is_dropped_when_too_few_on_the_map_would_remain():
+    wall = np.array([[5.0, -2.0, 5.0, 2.0]])
+    scan = np.full(360, 11.95)  # plausible where the map has no wall
+    scan[np.isfinite(scan_ranges((0.0, 0.0), 0.0, wall))] = 1.0  # all short
+    kept = fit_scan(scan, (0.0, 0.0), 0.0, wall, n_iter=1)
+    drop = fit_scan(scan, (0.0, 0.0), 0.0, wall, n_iter=1, drop_below_z=-10.0)
+    for a, b in zip(kept, drop):
+        np.testing.assert_allclose(a, b)
+
+
 def test_scan_alarms_add_up_a_shift_too_small_for_one_scan():
     z = np.zeros(40)
     z[10:] = -1.5  # grows the lower CUSUM by 1.0 a scan at drift 0.5
