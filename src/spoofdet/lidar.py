@@ -18,6 +18,8 @@ moves 0.36 m in one 5.5 Hz turn), and walls are perfect reflectors.
 
 import numpy as np
 
+from spoofdet.cusum import cusum
+
 
 def beam_angles(n_beams):
     """Beam directions in rad, counterclockwise from forward, (n_beams,)."""
@@ -222,3 +224,27 @@ def _gauss_newton(r, use, theta, p, psi, ranges, noise_frac, n_iter):
         delta, *_ = np.linalg.lstsq(A, e, rcond=None)
         theta += delta
     return theta, A
+
+
+def scan_alarms(shift_z, n_short, drift=0.5, threshold=10.0, min_beams=2, in_a_row=2):
+    """Range shift and fake object alarms from the per-scan fit numbers.
+
+    `shift_z` is the fitted shift over its sd and `n_short` the number of
+    beams far short of the map, one value per scan in time order, both
+    from `fit_scan` with short beams dropped. NaN in `shift_z` marks a
+    scan with no fit.
+
+    A shift can be too small to show in one scan but it stays, so its z
+    goes through the two-sided CUSUM, which adds it up. An object in the
+    scan is there or not, so it alarms on every scan where at least
+    `min_beams` beams read short for the `in_a_row`-th scan running or
+    more. Returns two bool arrays, (n_scans,): shift alarms, object alarms.
+    """
+    shift_alarms, _ = cusum(shift_z, drift, threshold)
+    n_short = np.asarray(n_short)
+    object_alarms = np.zeros(len(n_short), dtype=bool)
+    run = 0
+    for k, n in enumerate(n_short):
+        run = run + 1 if n >= min_beams else 0
+        object_alarms[k] = run >= in_a_row
+    return shift_alarms, object_alarms

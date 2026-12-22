@@ -7,6 +7,7 @@ from spoofdet.lidar import (
     box_walls,
     fit_scan,
     lidar_scans,
+    scan_alarms,
     scan_ranges,
     scan_residuals,
 )
@@ -188,3 +189,19 @@ def test_refit_takes_back_beams_that_only_the_start_pose_made_short():
     np.testing.assert_allclose(dpos, [0.6, 0.0], atol=1e-4)
     assert shift_sd == pytest.approx(full[3], rel=1e-6)
     np.testing.assert_allclose(z, 0.0, atol=0.01)
+
+
+def test_scan_alarms_add_up_a_shift_too_small_for_one_scan():
+    z = np.zeros(40)
+    z[10:] = -1.5  # grows the lower CUSUM by 1.0 a scan at drift 0.5
+    shift, obj = scan_alarms(z, np.zeros(40), drift=0.5, threshold=9.5)
+    np.testing.assert_array_equal(np.flatnonzero(shift), [19, 29, 39])
+    assert not obj.any()
+
+
+def test_object_alarm_needs_enough_beams_on_scans_in_a_row():
+    #          one scan only | too few beams | long enough
+    n_short = [0, 5, 0, 0, 2, 2, 2, 0, 3, 3, 4, 3, 0]
+    shift, obj = scan_alarms(np.zeros(13), n_short, min_beams=3, in_a_row=2)
+    np.testing.assert_array_equal(np.flatnonzero(obj), [9, 10, 11])
+    assert not shift.any()
