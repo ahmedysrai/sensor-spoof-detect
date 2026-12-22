@@ -191,6 +191,21 @@ def test_refit_takes_back_beams_that_only_the_start_pose_made_short():
     np.testing.assert_allclose(z, 0.0, atol=0.01)
 
 
+def test_object_in_front_of_open_space_is_short_and_left_out_of_the_fit():
+    # the beams ahead look down a 20 m room, mostly past the 12 m range
+    walls = box_walls(0.0, 0.0, 20.0, 15.0)
+    pos, psi = np.array([8.01, 3.28]), np.deg2rad(-12.0)
+    clean = scan_ranges(pos, psi, walls)[None]
+    scan = lidar_fake_object(clean, [0.0], 0.0, 0.0, np.deg2rad(20.0), 1.5)[0]
+    covered = scan == 1.5
+    assert np.isnan(clean[0, covered]).sum() >= 10
+    start = pos + [-0.07, 0.14]
+    dpos, _, shift, _, z = fit_scan(scan, start, psi, walls, drop_below_z=-10.0)
+    np.testing.assert_allclose(start + dpos, pos, atol=1e-3)
+    assert abs(shift) < 1e-3
+    np.testing.assert_array_equal(z < -10.0, covered)
+
+
 def test_scan_alarms_add_up_a_shift_too_small_for_one_scan():
     z = np.zeros(40)
     z[10:] = -1.5  # grows the lower CUSUM by 1.0 a scan at drift 0.5

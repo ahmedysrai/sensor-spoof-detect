@@ -156,11 +156,19 @@ def fit_scan(
     too would hide part of a range shift instead of reporting it. Beams
     are not dropped if fewer than 10 would remain.
 
-    Beams with no measured or no map return are left out. Returns
+    Beams with no measured or no map return do not enter the fit. A beam
+    that has a return where the map has none within range still gets a
+    residual, against `max_range_m`: the wall it should have hit is at
+    least that far, so the residual is an upper bound, and an object in
+    front of open space counts as short like any other. Without that its
+    beams join the fit as soon as the pose moves a far wall into range,
+    and pull it.
+
+    Returns
     (dpos_m (2,), dpsi_rad, shift_m, shift_sd_m, z), where `z` is the
     residual per beam after the fit over the noise sd, (n_beams,), NaN for
-    beams with no measured or map return (dropped short beams keep theirs,
-    so they can still be counted), and `shift_sd_m` comes from the fit's
+    beams with no measured return (dropped short beams keep theirs, so
+    they can still be counted), and `shift_sd_m` comes from the fit's
     covariance.
     """
     r = np.asarray(ranges_m, dtype=float)
@@ -173,27 +181,32 @@ def fit_scan(
 
     def residuals(theta):
         expected = ranges(p + theta[:2], psi + theta[2])
-        return (r - expected - theta[3]) / (noise_frac * expected)
+        on_map = np.isfinite(expected)
+        expected = np.where(on_map, expected, max_range_m)
+        return (r - expected - theta[3]) / (noise_frac * expected), on_map
 
     theta = np.zeros(4)  # de, dn, dpsi, shift
     use = np.isfinite(r)
     if drop_below_z is not None:
-        use = _drop_short(use, residuals(theta), drop_below_z)
+        use = _drop_short(use, *residuals(theta), drop_below_z)
     theta, A = _gauss_newton(r, use, theta, p, psi, ranges, noise_frac, n_iter)
-    z = residuals(theta)
+    z, on_map = residuals(theta)
     if drop_below_z is not None:
-        keep = _drop_short(np.isfinite(r), z, drop_below_z)
+        keep = _drop_short(np.isfinite(r), z, on_map, drop_below_z)
         if not np.array_equal(keep, use):
             theta, A = _gauss_newton(r, keep, theta, p, psi, ranges, noise_frac, n_iter)
-            z = residuals(theta)
+            z, _ = residuals(theta)
     cov = np.linalg.pinv(A.T @ A)
     return theta[:2], theta[2], theta[3], float(np.sqrt(cov[3, 3])), z
 
 
-def _drop_short(use, z, below):
-    """`use` without the beams whose `z` is under `below`, if 10 remain."""
+def _drop_short(use, z, on_map, below):
+    """`use` without the beams whose `z` is under `below`.
+
+    Unchanged if fewer than 10 beams with a map return would remain.
+    """
     keep = use & ~(z < below)
-    return keep if np.sum(keep & np.isfinite(z)) >= 10 else use
+    return keep if np.sum(keep & on_map) >= 10 else use
 
 
 def _gauss_newton(r, use, theta, p, psi, ranges, noise_frac, n_iter):
