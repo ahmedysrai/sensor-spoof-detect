@@ -19,6 +19,11 @@ common shift to each scan first finds a 5 cm shift on 95 % of scans
 with no clean scan flagged, and leaving out the beams that read far
 short of the map keeps a fake object from pulling the fit, so the two
 attacks show up in different numbers (`experiments/lidar_scan_fit.py`).
+Each number has its own alarm: a CUSUM on the shift finds a 1 cm shift
+after a median 2 s at about one false alarm an hour, and two scans in a
+row with short beams report a fake object 0.2 s after it appears
+(`experiments/lidar_alarms.py`). The map is exact in these runs, and the
+`spoofdet` command does not read scans yet.
 
 With GNSS as the only sensor the gate catches a 15 m jump within about 2 s
 but misses a 1 m/s drag-off completely, even after it has pulled the track
@@ -117,6 +122,7 @@ python experiments/wheel_slip.py        # about 3 min on 4 cores
 python experiments/wheel_scale_state.py # about 11 min on 4 cores
 python experiments/lidar_residuals.py   # about 30 s on 4 cores
 python experiments/lidar_scan_fit.py    # about 7 min on 4 cores
+python experiments/lidar_alarms.py      # about 8 min on 4 cores
 ```
 
 ## Check a log

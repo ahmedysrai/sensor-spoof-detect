@@ -1487,3 +1487,61 @@ now counts 20 short beams, not 30: the extra 10 before were real beams
 made short by the tilted pose.
 
 Next question is how these two per-scan numbers feed the alarm.
+
+## 2026-12-22
+
+Alarms from the two per-scan LiDAR numbers: lidar.scan_alarms runs the
+fitted shift z through the CUSUM (drift 0.5) and alarms on an object
+when at least 2 beams read short on two scans in a row.
+experiments/lidar_alarms.py sets the CUSUM threshold, and one for a
+gate on single scans, on 100 clean runs and tests on 50 others.
+
+The first run had the CUSUM alarming 146 times in the 4.2 h with the
+20 deg object, against about 1 an hour clean. This is the 0.066 m pose
+rms I had not looked at on 12-21. On seed 0 the two bad scans were
+taken with the object in front of a part of the room beyond 12 m: the
+map has no return there, so those beams had no residual and were never
+dropped, and once the pose moved a far wall into range they joined the
+fit and pulled it 0.8 and 1.3 m off. fit_scan now compares such beams
+with the maximum range. The same run after that:
+
+```
+set on 16.4 h clean: CUSUM threshold 8.75, single scan |z| > 4.00
+clean calibration runs, 16.4 h: CUSUM 15, single scan 14, object 0 alarms; most short beams in a scan 0
+clean test runs, 8.2 h: CUSUM 9, single scan 9, object 0 alarms; most short beams in a scan 0
+                    | shift CUSUM   | single scan   | object
+attack              | found delay s | found delay s | found delay s
+shift 0.005 m       |  1.00     6.3 |  0.60   134.8 |  0.00     nan
+shift 0.01 m        |  1.00     2.0 |  1.00    31.2 |  0.00     nan
+shift 0.02 m        |  1.00     0.6 |  1.00     1.3 |  0.00     nan
+shift -0.02 m       |  1.00     0.8 |  1.00     1.7 |  0.00     nan
+shift 0.05 m        |  1.00     0.2 |  1.00     0.0 |  0.00     nan
+object 1.5 m 20 deg |  0.08   111.0 |  0.16   119.9 |  1.00     0.2
+object 4 m 5 deg    |  0.12   111.0 |  0.14   156.6 |  1.00     0.2
+object 4 m 2 deg    |  0.10   141.8 |  0.10   151.8 |  1.00     0.2
+object 1.5 m 20 deg: 4 shift alarms in 4.2 h, object alarm on 0.999 of scans
+object 4 m 5 deg: 6 shift alarms in 4.2 h, object alarm on 0.999 of scans
+counting scans before 10 s: object alarm on 6 of 150 clean runs, the last at 7.4 s
+```
+
+- Shift alarms under the 20 deg object went from 146 to 4, the clean
+  rate. The object alarm went from 0.958 to 0.999 of scans, and from
+  0.861 to 0.999 for the 5 deg one, because beams in front of open
+  space now count.
+- The clean and object rows of experiments/lidar_scan_fit.py, short
+  beams dropped, rerun with the fix: the 20 deg object now reads
+  0.012 m pose error (0.066 on 12-21), shift flagged on 0.000 and short
+  beams on 1.000 of scans; the 5 deg one 0.011 m, 0.000 and 1.000. The
+  clean row is unchanged.
+- The CUSUM is worth it only below 2 cm. At 5 mm it needs 6 s where
+  single scans find 0.60 of runs; from 2 cm up both take about a
+  second.
+- 5 mm is smaller than I would trust from a real map or an A1M8. The
+  noise here is independent per beam with zero mean, so it averages out
+  over the scan. A fixed range error would not.
+- That first run also counted scans from the filter's start at 5 s and
+  had 4 object alarms on clean runs. With the pose still about 1 m off,
+  about a hundred real beams read short, are dropped, and the fit has
+  no way back. Scans now count from 10 s. Not fixed in fit_scan: it
+  could try the fit both with and without the drop and keep the one
+  that leaves fewer beams short.

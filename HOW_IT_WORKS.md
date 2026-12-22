@@ -182,6 +182,7 @@ python experiments/wheel_slip.py        # about 3 min on 4 cores
 python experiments/wheel_scale_state.py # about 11 min on 4 cores
 python experiments/lidar_residuals.py   # about 30 s on 4 cores
 python experiments/lidar_scan_fit.py    # about 7 min on 4 cores
+python experiments/lidar_alarms.py      # about 8 min on 4 cores
 ```
 
 Seeds are fixed, so each script prints the same table every time. The
@@ -675,6 +676,57 @@ after the filter has seen the true scale. An attacker who is there
 from power-on on a vehicle that cruises at one speed can set the scale
 the filter learns. Detect leaves the state off by default.
 
+### LiDAR scans against the map
+
+`lidar.py` casts a 2D scan against a map of straight walls (RPLIDAR A1M8
+range limits, noise 1 % of range assumed), `attacks.py` adds a range
+shift or a fake object to the scans, and `sim.simulate_in_room` gives a
+route that stays inside a 20 x 15 m room. Compared beam by beam from the
+filter's pose, which is 0.11 m off, a scan does not even show a 0.3 m
+shift (`experiments/lidar_residuals.py`). `lidar.fit_scan` therefore
+fits a pose correction and one common range shift to each scan. In a
+closed room no pose change lengthens every beam, so the two separate,
+and the corrected pose is within about 1 cm and 0.05 deg
+(`experiments/lidar_scan_fit.py`).
+
+A fake object would pull that fit towards itself, so beams more than
+10 sd short of the map are left out, first from the start pose and then
+again from the fitted one. A beam that returns something where the map
+has no wall in range is compared with the 12 m maximum range. Each scan
+then gives two numbers, and `lidar.scan_alarms` gives each its own
+alarm:
+
+- The shift over its sd goes through the CUSUM above. A shift stays once
+  it is there, so adding it up helps.
+- The number of short beams alarms when it is at least 2 on two scans in
+  a row. An object is in the scan or it is not, so there is nothing to
+  add up.
+
+`experiments/lidar_alarms.py`, scans at 5 Hz, attacks from 300 s, 50
+seeds. The shift thresholds are set on 16.4 h of other clean runs to one
+false alarm an hour: 8.75 for the CUSUM, 4.0 sd for a gate on single
+scans.
+
+| attack | shift CUSUM | single-scan gate | short beams |
+|---|---|---|---|
+| shift 0.005 m | 1.00, 6.3 s | 0.60, 135 s | 0.00 |
+| shift 0.01 m | 1.00, 2.0 s | 1.00, 31 s | 0.00 |
+| shift 0.02 m | 1.00, 0.6 s | 1.00, 1.3 s | 0.00 |
+| shift 0.05 m | 1.00, 0.2 s | 1.00, 0.0 s | 0.00 |
+| object, 20 deg wide at 1.5 m | 0.08 | 0.16 | 1.00, 0.2 s |
+| object, 5 deg wide at 4 m | 0.12 | 0.14 | 1.00, 0.2 s |
+| object, 2 deg wide at 4 m | 0.10 | 0.10 | 1.00, 0.2 s |
+
+Fraction of runs with an alarm in the 5 minutes after the onset, and the
+median delay. On 8.2 h of clean test runs the CUSUM alarms 9 times and
+the short beams never. At one false alarm an hour about 0.08 of runs
+alarm in 5 minutes by chance, so the shift alarm says nothing about an
+object, and an alarm on one column names the attack.
+
+Scans are used from 10 s. The filter starts at 5 s up to about 2 m off,
+and from that far real walls can look short, get left out and be
+reported as an object: 6 of 150 clean runs did that, all before 7.5 s.
+
 ## Limits and what comes next
 
 - The hard-iron states rely on the turns in these runs (36 to 106 deg
@@ -715,27 +767,13 @@ the filter learns. Detect leaves the state off by default.
   error and takes the clean rate back to 0.7 an hour, but an along
   drag that runs from power-on at a steady speed then hides in the
   learned scale. Slip is not handled.
-- LiDAR is simulated but not yet part of the detector: `lidar.py`
-  casts a 2D scan against a map of straight walls (RPLIDAR A1M8 range
-  limits, noise 1 % of range assumed), `attacks.py` has a range shift
-  and a fake object for the scans, and `sim.simulate_in_room` gives a
-  route that stays inside a rectangular room. Per-beam residuals
-  against the map find a 5 cm shift from the true pose, but from the
-  filter's pose (0.11 m, 0.35 deg rms) not even 0.3 m (NOTES.md
-  2026-12-19). `lidar.fit_scan` fits a pose correction and a common
-  range shift to each scan first; in a closed room no pose change
-  lengthens every beam, so the two separate. From the filter's pose
-  the fitted shift then finds a 5 cm shift on 0.95 of scans and 0.1 m
-  on all, with no clean scan over the threshold, and the corrected
-  pose is within 1 cm and 0.05 deg (NOTES.md 2026-12-20). A fake
-  object pulls a one-pass fit's shift negative and its pose towards
-  the object. With `drop_below_z=-10` the beams more than 10 sd short
-  of the map are left out (first from the start pose, then again from
-  the fitted one), and a 20 deg object at 1.5 m no longer moves the
-  shift (flagged on 0.002 of scans, 0.957 before) while the short-beam
-  count still flags it on 0.98 (NOTES.md 2026-12-21). A real box or
-  person the map lacks looks the same as a fake object. Neither the
-  filter nor the CUSUM reads the scans yet.
+- The LiDAR alarms (above) are functions in `lidar.py`; the filter and
+  the `spoofdet` command do not read scans yet, and the fitted pose is
+  not fed back to the filter. They assume an exact map, no fixed range
+  error in the sensor, and nothing in the room but its walls. A
+  constant range error or a map that is off by a few mm would alarm the
+  shift CUSUM the way a spoofed shift does, and a real box or person
+  the map lacks looks the same as a fake object.
 - The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and
   magnetometer cells left empty between readings. Its CUSUM threshold
