@@ -120,11 +120,12 @@ Everything is simulated, and in several places the generator is kinder
 than a real vehicle would be.
 
 - GNSS noise is white, 1.5 m per axis, independent every 0.1 s, in every
-  result except the last two tables below. The u-blox NEO-M8 data sheet
+  result except the sections from "Time-correlated GNSS error" to
+  "Holding the offset" below. The u-blox NEO-M8 data sheet
   (UBX-15031086 R14, table 1) gives 2.5 m CEP, which is 2.12 m per axis.
   Real GNSS error is correlated over seconds to minutes (multipath, the
   atmosphere), and correlated error looks much more like a slow drag than
-  white noise does. The last two tables show this is the assumption that
+  white noise does. Those sections show this is the assumption that
   flatters the detector most, by a wide margin.
 - The filter is told the exact noise model the generator used, for every
   sensor. There is no model mismatch, apart from the deliberate cases
@@ -133,7 +134,7 @@ than a real vehicle would be.
   never stops, never reverses and mostly heads east-north-east. It is
   planar and level, and the vehicle never slips sideways.
 - Wheel speed has white noise of 0.05 m/s (assumed) and no slip or
-  wheel-radius scale error, except in the wheel slip table below.
+  wheel-radius scale error, except in the two wheel sections below.
 - Gyro noise is the Bosch BMI088 noise density, 0.014 deg/s/sqrt(Hz)
   (datasheet BST-BMI088-DS000-19 rev. 1.9, table 5), which is 5.5e-4
   rad/s per 0.1 s sample. The 1 deg/s zero-rate offset is the same
