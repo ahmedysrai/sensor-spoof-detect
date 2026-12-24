@@ -3,8 +3,9 @@
 Logs come from `spoofdet simulate` (10 Hz wheel, gyro and magnetometer,
 1 deg/s gyro offset, no hard-iron offset) with fixes kept on every row,
 every second row or every tenth row, and go through `spoofdet detect`
-with its defaults: CUSUM threshold 10.5, which was set for 10 Hz, and a
-start window of 5 s or 10 fix intervals. Each attacked log starts the
+with CUSUM drift 0.5 on every column, threshold 10.5, which was set for
+10 Hz, no wheel scale state, and a start window of 5 s or 10 fix
+intervals. Each attacked log starts the
 attack at 60 s; an attack counts as found if an alarm comes after that.
 600 s logs, seeds 0-99, so 16.5 h of clean data per rate after the start
 window.
@@ -24,6 +25,7 @@ import numpy as np
 from spoofdet.cli import build_parser, detect, main, read_log
 
 SEEDS = range(100)
+DETECT = ["--drift", "0.5", "--threshold", "10.5", "--wheel-scale-std", "0"]
 RATES_HZ = [10, 5, 1]
 ONSET_S = 60.0
 ATTACKS = [
@@ -43,7 +45,7 @@ def run(job):
         args += ["--attack", attack, "--size", str(size)]
         main(["simulate", log_path, *args, "--attack-start-s", str(ONSET_S)])
         log = read_log(log_path)
-    _, _, alarms = detect(log, build_parser().parse_args(["detect", "x"]))
+    _, _, alarms = detect(log, build_parser().parse_args(["detect", "x", *DETECT]))
     t_s = log["t_s"]
     k = np.flatnonzero(alarms.any(axis=1))
     start_s = max(5.0, 10.0 / rate_hz)

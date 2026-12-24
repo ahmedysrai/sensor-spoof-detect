@@ -18,7 +18,8 @@ across columns (0.5 on speed and heading). Each (prior, drift) pair gets
 the lowest threshold on a 0.25 grid with at most BUDGET_PER_H clean
 alarms an hour on calibration seeds 2000-2199. The last case is a
 calibration that is off: 0.5 uT forward offset in the data, filter
-without offset states, thresholds from the prior 0 case.
+without offset states, thresholds from the prior 0 case. No wheel scale
+state.
 
 Data: 0.5 m white plus 2.06 m Gauss-Markov GNSS error at 60 s, filter
 told the same (as the 60 / 60 row of gnss_error_states.py), 10 Hz, 600 s,
@@ -76,6 +77,7 @@ def innovations(case, attack, size, seed):
         main(["simulate", log_path, *args, *GNSS])
         log = read_log(log_path)
     det = ["detect", "x", *GNSS, "--hard-iron-std-ut", str(prior)]
+    det += ["--wheel-scale-std", "0"]
     _, nu_track, _ = detect(log, build_parser().parse_args(det))
     return log["t_s"], nu_track
 

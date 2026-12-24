@@ -2,8 +2,9 @@
 
 Logs come from `spoofdet simulate` (10 Hz, 1 deg/s gyro offset,
 magnetometer, white GNSS, no attack) with a constant wheel radius error
-or with slip episodes, and go through `spoofdet detect` with its
-defaults, which assume the wheel speed has only white noise. Slip
+or with slip episodes, and go through `spoofdet detect` with CUSUM drift
+0.5, threshold 10.5 and --wheel-scale-std 0, so the filter assumes the
+wheel speed has only white noise. Slip
 episodes come once a minute on average and last 2 s. 600 s logs, seeds
 0-99, so 16.5 h per case after the 5 s start window.
 
@@ -22,6 +23,7 @@ import numpy as np
 from spoofdet.cli import INNOVATION_NAMES, build_parser, detect, main, read_log
 
 SEEDS = range(100)
+DETECT = ["--drift", "0.5", "--threshold", "10.5", "--wheel-scale-std", "0"]
 CASES = [
     ("none", []),
     ("radius +1 %", ["--wheel-scale-error", "0.01"]),
@@ -41,7 +43,7 @@ def run(job):
         log_path = str(Path(tmp) / "log.csv")
         main(["simulate", log_path, "--seed", str(seed), *extra])
         log = read_log(log_path)
-    _, _, alarms = detect(log, build_parser().parse_args(["detect", "x"]))
+    _, _, alarms = detect(log, build_parser().parse_args(["detect", "x", *DETECT]))
     return alarms.sum(axis=0), log["t_s"][-1] - 5.0
 
 

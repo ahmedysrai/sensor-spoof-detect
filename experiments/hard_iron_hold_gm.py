@@ -14,7 +14,7 @@ the filter has something to learn before the hold. Hold: none (the
 detect default), 60 s, 120 s. Attacks start at 60 s, so a hold at 120 s
 lets the drag pull the offset for a minute first. For each hold three
 drift settings are tried on (along, across, speed, heading): position
-0.5 with heading 0.5 (detect default), position 0.25 with heading 0.5,
+0.5 with heading 0.5, position 0.25 with heading 0.5,
 and position 0.25 with heading 1.0, the last to let the CUSUM live with
 the constant lean of a held offset error. Each (hold, drift) gets the
 lowest threshold on a 0.25 grid with at most BUDGET_PER_H clean alarms
@@ -26,7 +26,7 @@ fraction of those runs with an alarm after 300 s and the alarms per
 hour after 300 s.
 
 Data: 0.5 m white plus 2.06 m Gauss-Markov GNSS error at 60 s, filter
-told the same, 10 Hz, 600 s, detect defaults otherwise. Clean rate on
+told the same, 10 Hz, 600 s, no wheel scale state, detect defaults otherwise. Clean rate on
 test seeds 0-99, attacks and steps on seeds 0-99.
 
     pip install -e .
@@ -76,7 +76,7 @@ def innovations(hold, attack, size, seed, step_ut=0.0):
         main(["simulate", log_path, *args, *GNSS])
         log = read_log(log_path)
     log["mag_fwd_ut"][log["t_s"] >= STEP_S] += step_ut
-    det = ["detect", "x", *GNSS]
+    det = ["detect", "x", *GNSS, "--wheel-scale-std", "0"]
     if hold is not None:
         det += ["--hard-iron-hold-s", str(hold)]
     _, nu_track, _ = detect(log, build_parser().parse_args(det))

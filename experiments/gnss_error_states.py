@@ -9,8 +9,9 @@ Data: 0.5 m white plus 2.06 m Gauss-Markov (2.12 m total, the NEO-M8
 figure) at a correlation time of 10, 60 or 300 s, 10 Hz. The filter's
 correlation time is either the true one or 60 s whatever the data, to
 see what a wrong guess costs. White 2.12 m data with the white filter is
-the reference row (as in gnss_correlated.py). Detect defaults otherwise.
-600 s logs, seeds 0-99, attacks from 60 s.
+the reference row (as in gnss_correlated.py). CUSUM drift 0.5, threshold
+10.5, no wheel scale state, detect defaults otherwise. 600 s logs, seeds
+0-99, attacks from 60 s.
 
     pip install -e .
     python experiments/gnss_error_states.py
@@ -27,6 +28,7 @@ import numpy as np
 from spoofdet.cli import build_parser, detect, main, read_log
 
 SEEDS = range(100)
+DETECT = ["--drift", "0.5", "--threshold", "10.5", "--wheel-scale-std", "0"]
 ONSET_S = 60.0
 START_S = 5.0
 WHITE_M, CORR_M = 0.5, 2.06
@@ -64,7 +66,7 @@ def run(job):
         args = ["--seed", str(seed), "--attack", attack, "--size", str(size)]
         main(["simulate", log_path, *args, *noise, "--attack-start-s", str(ONSET_S)])
         log = read_log(log_path)
-    det = build_parser().parse_args(["detect", "x", *model])
+    det = build_parser().parse_args(["detect", "x", *DETECT, *model])
     _, _, alarms = detect(log, det)
     t_s = log["t_s"]
     k = np.flatnonzero(alarms.any(axis=1))

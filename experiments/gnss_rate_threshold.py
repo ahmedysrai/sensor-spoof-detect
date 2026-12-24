@@ -1,6 +1,6 @@
 """A CUSUM threshold for each GNSS rate, set to the same clean budget.
 
-gnss_rate.py ran `spoofdet detect` with its default threshold, 10.5, at
+gnss_rate.py ran `spoofdet detect` with one threshold, 10.5, at
 10, 5 and 1 Hz fixes. The lower rates alarmed less on clean logs
 (0.73/h and 0.61/h against 0.97/h) and found the attacks later. This
 script sets one threshold per rate instead: the budget is the 10 Hz
@@ -30,6 +30,7 @@ from spoofdet.cusum import cusum
 
 RATES_HZ = [10, 5, 1]
 DEFAULT_THRESHOLD = 10.5
+DETECT = ["--wheel-scale-std", "0"]  # drift and threshold are set below
 GRID = np.arange(8.0, 12.01, 0.25)
 CALIB_SEEDS = range(2000, 2500)
 CLEAN_TEST_SEEDS = [*range(100), *range(3000, 3400)]
@@ -51,7 +52,7 @@ def innovations(rate_hz, attack, size, seed):
         args += ["--attack", attack, "--size", str(size)]
         main(["simulate", log_path, *args, "--attack-start-s", str(ONSET_S)])
         log = read_log(log_path)
-    _, nu_track, _ = detect(log, build_parser().parse_args(["detect", "x"]))
+    _, nu_track, _ = detect(log, build_parser().parse_args(["detect", "x", *DETECT]))
     return log["t_s"], nu_track
 
 

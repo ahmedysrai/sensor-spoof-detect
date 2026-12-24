@@ -3,7 +3,7 @@
 wheel_slip.py found that a wheel radius 1 % off makes every clean run
 alarm, all on the along-track column. `spoofdet detect --wheel-scale-std`
 adds the scale error k as a filter state. This compares the filter
-without it (detect defaults) and with a 0.05 prior, each with its own
+without it and with a 0.05 prior, each with its own
 CUSUM threshold: the lowest on a 0.25 grid with at most BUDGET_PER_H
 clean alarms an hour on calibration seeds 2000-2199 (radius exact).
 
@@ -16,7 +16,7 @@ so a constant-rate drag and a scale error are not the same thing over a
 run; how far apart they stay is what this measures.
 
 Data: `spoofdet simulate` defaults, 10 Hz, white GNSS 1.5 m, 1 deg/s
-gyro offset, magnetometer, 600 s. Drifts are the detect default 0.5.
+gyro offset, magnetometer, 600 s. CUSUM drift 0.5 on every column.
 
     pip install -e .
     python experiments/wheel_scale_state.py
@@ -43,7 +43,10 @@ START_S = 5.0
 BUDGET_PER_H = 1.0
 DRIFT = np.full(4, 0.5)
 GRID = np.arange(6.0, 60.01, 0.25)
-FILTERS = [("no scale state", []), ("scale sd 0.05", ["--wheel-scale-std", "0.05"])]
+FILTERS = [
+    ("no scale state", ["--wheel-scale-std", "0"]),
+    ("scale sd 0.05", ["--wheel-scale-std", "0.05"]),
+]
 RADII = [0.0, 0.02, -0.02, 0.05]
 # (attack, size, radius error)
 ATTACKS = [

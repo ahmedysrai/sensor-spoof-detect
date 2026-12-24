@@ -13,8 +13,8 @@ Noise cases, all at 10 Hz:
   time of 10, 60 or 300 s. The split and the times are assumptions; the
   data sheet gives neither.
 
-`spoofdet detect` runs with its defaults and --gnss-std set to the
-total sd of the case, so the filter knows the size of the error but
+`spoofdet detect` runs with CUSUM drift 0.5, threshold 10.5, no wheel
+scale state and --gnss-std set to the total sd of the case, so the filter knows the size of the error but
 models it as white. 600 s logs, seeds 0-99, attacks from 60 s.
 
     pip install -e .
@@ -32,6 +32,7 @@ import numpy as np
 from spoofdet.cli import build_parser, detect, main, read_log
 
 SEEDS = range(100)
+DETECT = ["--drift", "0.5", "--threshold", "10.5", "--wheel-scale-std", "0"]
 ONSET_S = 60.0
 START_S = 5.0
 CASES = [
@@ -61,8 +62,8 @@ def run(job):
         args += ["--gnss-corr-time-s", str(tau)]
         main(["simulate", log_path, *args, "--attack-start-s", str(ONSET_S)])
         log = read_log(log_path)
-    det = build_parser().parse_args(["detect", "x", "--gnss-std", f"{total:.4g}"])
-    _, _, alarms = detect(log, det)
+    det = ["detect", "x", *DETECT, "--gnss-std", f"{total:.4g}"]
+    _, _, alarms = detect(log, build_parser().parse_args(det))
     t_s = log["t_s"]
     k = np.flatnonzero(alarms.any(axis=1))
     after = t_s[k][t_s[k] >= ONSET_S]
