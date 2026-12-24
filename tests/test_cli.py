@@ -5,6 +5,7 @@ from spoofdet.cli import (
     alarm_intervals,
     build_parser,
     column_drifts,
+    cusum_threshold,
     detect,
     main,
     read_log,
@@ -159,28 +160,47 @@ def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys)
 def test_position_drift_sets_only_along_and_across():
     args = build_parser().parse_args(["detect", "a.csv", "--drift", "0.6"])
     np.testing.assert_array_equal(column_drifts(args, 4), [0.6, 0.6, 0.6, 0.6])
-    args = build_parser().parse_args(["detect", "a.csv", "--position-drift", "0.25"])
-    np.testing.assert_array_equal(column_drifts(args, 3), [0.25, 0.25, 0.5])
+    small = ["--drift", "0.6", "--position-drift", "0.3"]
+    args = build_parser().parse_args(["detect", "a.csv", *small])
+    np.testing.assert_array_equal(column_drifts(args, 3), [0.3, 0.3, 0.6])
 
 
 def test_heading_drift_sets_only_the_heading_column():
-    small = ["--position-drift", "0.25", "--heading-drift", "1.0"]
-    args = build_parser().parse_args(["detect", "a.csv", *small])
-    np.testing.assert_array_equal(column_drifts(args, 4), [0.25, 0.25, 0.5, 1.0])
+    large = ["--drift", "0.6", "--heading-drift", "1.2"]
+    args = build_parser().parse_args(["detect", "a.csv", *large])
+    np.testing.assert_array_equal(column_drifts(args, 4), [0.6, 0.6, 0.6, 1.2])
     # no magnetometer, no heading column
-    np.testing.assert_array_equal(column_drifts(args, 3), [0.25, 0.25, 0.5])
+    np.testing.assert_array_equal(column_drifts(args, 3), [0.6, 0.6, 0.6])
 
 
-def test_position_drift_finds_slow_drag_that_default_misses(tmp_path, capsys):
+def test_default_threshold_follows_the_gnss_rate_of_the_log():
+    def threshold(every, *extra):
+        # 0.1 s rows with a fix on every `every`-th one
+        t_s = np.arange(200) * 0.1
+        east_m = np.where(np.arange(200) % every == 0, 0.0, np.nan)
+        args = build_parser().parse_args(["detect", "a.csv", *extra])
+        return cusum_threshold({"t_s": t_s, "east_m": east_m}, args)
+
+    assert threshold(1) == pytest.approx(18.25)
+    assert threshold(2) == pytest.approx(17.0)
+    assert threshold(10) == pytest.approx(13.5)
+    # 2 Hz: 13.5 + 3.5 * log(2) / log(5)
+    assert threshold(5) == pytest.approx(15.007, abs=1e-3)
+    # 0.5 Hz is outside the measured range and takes the 1 Hz value
+    assert threshold(20) == pytest.approx(13.5)
+    assert threshold(10, "--threshold", "9") == 9.0
+
+
+def test_default_drift_finds_slow_drag_that_half_an_sd_misses(tmp_path, capsys):
     log = str(tmp_path / "log.csv")
     common = ["--duration-s", "300", "--seed", "1", "--gnss-hz", "1"]
-    small = ["--position-drift", "0.25", "--threshold", "13.5"]
+    half = ["--drift", "0.5", "--threshold", "10.5"]
     main(["simulate", log, *common])
-    assert main(["detect", log, *small]) == 0
-    main(["simulate", log, *common, "--attack", "drag-across", "--size", "0.05"])
     assert main(["detect", log]) == 0
+    main(["simulate", log, *common, "--attack", "drag-across", "--size", "0.05"])
+    assert main(["detect", log, *half]) == 0
     capsys.readouterr()
-    assert main(["detect", log, *small]) == 1
+    assert main(["detect", log]) == 1
     assert "(across 1)" in capsys.readouterr().out.splitlines()[1]
 
 
@@ -252,9 +272,9 @@ def test_simulated_wheel_slip_changes_only_the_speed_column(tmp_path):
     assert np.all(np.abs(ratio[slipping] - 1.2) < 0.06)
 
 
-def test_detect_learns_wrong_wheel_radius_when_told(tmp_path, capsys):
+def test_detect_learns_wrong_wheel_radius(tmp_path, capsys):
     log = str(tmp_path / "log.csv")
     main(["simulate", log, "--duration-s", "300", "--wheel-scale-error", "0.02"])
-    assert main(["detect", log]) == 1
+    assert main(["detect", log, "--wheel-scale-std", "0"]) == 1
     assert "along" in capsys.readouterr().out
-    assert main(["detect", log, "--wheel-scale-std", "0.05"]) == 0
+    assert main(["detect", log]) == 0

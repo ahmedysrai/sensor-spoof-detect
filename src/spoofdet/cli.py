@@ -37,6 +37,12 @@ from spoofdet.sim import (
 REQUIRED = ["t_s", "east_m", "north_m", "speed_mps", "yaw_rate_radps"]
 MAG = ["mag_fwd_ut", "mag_left_ut"]
 INNOVATION_NAMES = ["along", "across", "speed", "heading"]
+# CUSUM drift per innovation column, and the threshold that keeps clean logs
+# near one alarm an hour with it, by GNSS rate (drift_1hz.py, drift_5hz.py,
+# drift_10hz.py and detect_options.py in experiments/)
+DRIFTS = [0.25, 0.25, 0.5, 1.0]
+THRESHOLD_GNSS_HZ = [1.0, 5.0, 10.0]
+THRESHOLDS = [13.5, 17.0, 18.25]
 
 
 def read_log(path):
@@ -139,15 +145,26 @@ def start_window_s(log):
 
 
 def column_drifts(args, n_cols):
-    """CUSUM drift per innovation column: along and across take
-    `--position-drift` when given, heading takes `--heading-drift` when given,
-    and every column without its own option takes `--drift`."""
-    drift = np.full(n_cols, args.drift)
+    """CUSUM drift per innovation column: DRIFTS, or `--drift` on every column
+    when given, with `--position-drift` (along and across) and
+    `--heading-drift` over either."""
+    drift = np.array(DRIFTS[:n_cols])
+    if args.drift is not None:
+        drift[:] = args.drift
     if args.position_drift is not None:
         drift[:2] = args.position_drift
     if args.heading_drift is not None:
         drift[3:] = args.heading_drift
     return drift
+
+
+def cusum_threshold(log, args):
+    """`--threshold`, or the one for the log's GNSS rate: THRESHOLDS,
+    interpolated on log(rate) and held constant outside 1 to 10 Hz."""
+    if args.threshold is not None:
+        return args.threshold
+    gnss_hz = 1.0 / fix_interval_s(log)
+    return float(np.interp(np.log(gnss_hz), np.log(THRESHOLD_GNSS_HZ), THRESHOLDS))
 
 
 def detect(log, args):
@@ -197,7 +214,8 @@ def detect(log, args):
         n_init=n_init,
         **kwargs,
     )
-    alarms, _ = cusum(nu_track, column_drifts(args, nu_track.shape[1]), args.threshold)
+    drifts = column_drifts(args, nu_track.shape[1])
+    alarms, _ = cusum(nu_track, drifts, cusum_threshold(log, args))
     return nis_vals, nu_track, alarms
 
 
@@ -223,7 +241,10 @@ def cmd_detect(args):
     sensors = f"GNSS {gnss_hz:.3g} Hz, wheel speed, gyro" + (
         ", magnetometer" if MAG[0] in log else ""
     )
-    print(f"{args.log}: {len(t_s)} samples, {t_s[-1] - t_s[0]:.1f} s, {sensors}")
+    print(
+        f"{args.log}: {len(t_s)} samples, {t_s[-1] - t_s[0]:.1f} s, {sensors}; "
+        f"threshold {cusum_threshold(log, args):.4g}"
+    )
     if not intervals:
         print("no alarms")
         return 0
@@ -332,11 +353,11 @@ def build_parser():
     d.add_argument(
         "--wheel-scale-std",
         type=float,
-        default=0.0,
+        default=0.05,
         metavar="F",
         help="prior sd of a constant wheel speed scale error (a wrong wheel "
         "radius), 0.02 for 2 %%, estimated as one more filter state; 0 to "
-        "take the scale as exact (default 0)",
+        "take the scale as exact (default 0.05)",
     )
     d.add_argument(
         "--gyro-std",
@@ -407,31 +428,27 @@ def build_parser():
     d.add_argument(
         "--drift",
         type=float,
-        default=0.5,
-        help="CUSUM drift in innovation sd (default 0.5)",
+        help="CUSUM drift in innovation sd, on every column (default: 0.25 on "
+        "along and across, 0.5 on speed, 1.0 on heading)",
     )
     d.add_argument(
         "--position-drift",
         type=float,
         metavar="DRIFT",
-        help="CUSUM drift on the along and across columns only (default: "
-        "--drift); with 1 Hz GNSS, 0.25 and --threshold 13.5 find slow "
-        "drags sooner at about 1 false alarm an hour",
+        help="CUSUM drift on the along and across columns only",
     )
     d.add_argument(
         "--heading-drift",
         type=float,
         metavar="DRIFT",
-        help="CUSUM drift on the magnetometer heading column only (default: "
-        "--drift); 1.0 halves the alarms after a hard-iron offset changes",
+        help="CUSUM drift on the magnetometer heading column only",
     )
     d.add_argument(
         "--threshold",
         type=float,
-        default=10.5,
-        help="CUSUM threshold, 10.5 is about 1 false alarm an hour "
-        "with every sensor at 10 Hz and 0.6 with 1 Hz GNSS, where 9.75 "
-        "gives about 1 (default 10.5)",
+        help="CUSUM threshold (default: 13.5 with 1 Hz GNSS, 17 with 5 Hz, "
+        "18.25 with 10 Hz, about 1 false alarm an hour with the default "
+        "drifts and the other sensors at 10 Hz; other drifts need their own)",
     )
     d.add_argument(
         "--merge-gap-s",

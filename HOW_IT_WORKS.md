@@ -111,7 +111,8 @@ for a shift of one sd. The threshold came from running the CUSUM on 111 h
 of white $N(0, 1)$ samples in three columns: 10 gave 1.42 alarms an hour,
 10.5 gave 0.83 and 11 gave 0.50. I kept 10.5, about one an hour. The NIS
 gate it is compared with is set to the same budget, a per-step false
-alarm probability of 1/36000. The CUSUM treats the columns as
+alarm probability of 1/36000. `spoofdet detect` uses other drifts, given in
+"What detect runs by default" below. The CUSUM treats the columns as
 independent and ignores their correlation in $S$.
 
 ## What is simulated, and where it flatters the method
@@ -181,6 +182,7 @@ python experiments/drag_hiding.py       # about 15 min on 4 cores
 python experiments/hard_iron_hold_gm.py # about 11 min on 4 cores
 python experiments/wheel_slip.py        # about 3 min on 4 cores
 python experiments/wheel_scale_state.py # about 11 min on 4 cores
+python experiments/detect_options.py    # about 24 min on 4 cores
 python experiments/lidar_residuals.py   # about 30 s on 4 cores
 python experiments/lidar_scan_fit.py    # about 7 min on 4 cores
 python experiments/lidar_alarms.py      # about 8 min on 4 cores
@@ -368,8 +370,8 @@ jump, and the half split for a detector that is close to the best on
 both.
 
 GNSS at a lower rate than the wheel and gyro, through `spoofdet detect`
-with its defaults (hard-iron filter, CUSUM 0.5/10.5, start window 5 s
-or 10 fix intervals), 100 seeds of 600 s (`gnss_rate.py`). Found
+with the hard-iron filter, CUSUM 0.5/10.5 and a start window of 5 s
+or 10 fix intervals, 100 seeds of 600 s (`gnss_rate.py`). Found
 fraction and median delay:
 
 | GNSS rate | clean alarms/h | across 0.02 m/s | across 0.05 m/s | across 0.1 m/s | 5 m jump |
@@ -400,8 +402,7 @@ attacks on the same 100 seeds as above):
 
 The 1 Hz delay on the 0.1 m/s drag only drops from 44 s to 41 s, so
 the threshold is not what holds 1 Hz back; the number of fixes is. The
-CLI keeps 10.5 at every rate, which gives about 0.6 false alarms an
-hour at 1 Hz, and `--threshold 9.75` brings that back to about one.
+drift, below, matters more.
 
 What does help is a smaller drift on the along and across columns,
 which keeps more of each fix's lean (speed and magnetometer stay at
@@ -419,9 +420,7 @@ At drift 0.25 the 0.05 m/s drag is found on 0.94 of runs instead of
 0.66, after 73 s instead of 152 s, and both new rows hold the budget on
 the test logs. The 0.1 m/s delay moves less (41 s to 35 s), and the
 jump takes a second longer because the higher threshold needs more
-fixes when each one leans far. `spoofdet detect --position-drift 0.25
---threshold 13.5` runs the bottom row on a log; without the option the
-along and across columns take `--drift` like the others.
+fixes when each one leans far.
 
 The same change at 10 Hz, with thresholds set on the 10 Hz calibration
 logs to the same budget (`drift_10hz.py`):
@@ -440,7 +439,6 @@ little more above the lower drift. Both new rows come out at 1.13/h on
 the test logs, a little over the 1.05/h budget they were set to. The
 jump is still found within half a second. The 0.02 m/s median at drift
 0.35 is later than at 0.5 because the runs it adds are found late.
-`--position-drift 0.25 --threshold 18.25` runs the bottom row.
 
 At 5 Hz (`drift_5hz.py`, budget from the 10 Hz calibration logs as at
 1 Hz):
@@ -454,8 +452,7 @@ At 5 Hz (`drift_5hz.py`, budget from the 10 Hz calibration logs as at
 The gain is the same as at the other rates. With drift 0.25 the
 threshold that holds the budget is 13.5, 17.0 and 18.25 at 1, 5 and
 10 Hz, so 5 Hz is much nearer 10 Hz than a straight line in rate would
-put it; a rate-dependent default would need a table, not a linear
-interpolation.
+put it. On the log of the rate the three points are close to a line.
 
 ### Time-correlated GNSS error
 
@@ -463,7 +460,7 @@ interpolation.
 total, 2.12 m per axis, first as white noise and then as 0.5 m white
 plus 2.06 m of first-order Gauss-Markov error with a correlation time of
 10, 60 or 300 s. The split and the times are my assumptions; the data
-sheet gives neither. `spoofdet detect` runs with its defaults and
+sheet gives neither. `spoofdet detect` runs with CUSUM 0.5/10.5 and
 `--gnss-std` set to the total, so the filter knows how large the error
 is but still treats it as white. 10 Hz, 100 seeds of 600 s, attacks
 from 60 s.
@@ -579,8 +576,8 @@ taking the drag, but the drag does not come back: 0.1 m/s goes from
 held still, the gyro offset estimate and the GNSS error states share
 the drag out, and the across innovation leans by about 0.06 sd. The
 held offset is also never quite right (about 0.17 uT sd at 60 s), and
-that error leans the heading column for the rest of the run; with the
-default heading drift of 0.5 the threshold has to go to 42 to keep the
+that error leans the heading column for the rest of the run; with a
+heading drift of 0.5 the threshold has to go to 42 to keep the
 budget, which loses even the 5 m jump. A heading drift of 1.0 covers
 that lean, and on the free filter it also halves the alarms after a
 real offset change while leaving the drag and clean numbers as they
@@ -593,7 +590,8 @@ noise. `wheel_slip.py` gives it clean logs (white GNSS, no attack)
 whose wheels are wrong in two ways: a constant radius error, and slip
 episodes once a minute on average, 2 s each, in which the wheels read
 fast (spin) or slow (skid). `spoofdet simulate --wheel-scale-error`
-and `--slip-per-min --slip-s --slip` write such logs. Detect defaults,
+and `--slip-per-min --slip-s --slip` write such logs. CUSUM 0.5/10.5,
+no wheel scale state,
 100 seeds, 16.5 h per row:
 
 | case | clean alarms/h | runs with an alarm | share along / across / speed / heading |
@@ -637,8 +635,8 @@ $\partial h / \partial k = s$. The filter starts from the measured
 speed, which is off by about $s k$, so the start covariance has the
 speed and $k$ anticorrelated, as with the GNSS error states.
 
-`wheel_scale_state.py` compares it (F = 0.05) with the detect
-defaults. Each gets its threshold at 1 clean alarm an hour on
+`wheel_scale_state.py` compares it (F = 0.05) with the filter without
+it. Each gets its threshold at 1 clean alarm an hour on
 calibration seeds 2000-2199 with the radius exact; both come out at
 10.75. White GNSS, 10 Hz, 100 test seeds, attacks from 60 s:
 
@@ -675,7 +673,46 @@ So learning the scale fixes the clean rate at a small cost in slow
 along drags, as long as the vehicle changes speed or the attack starts
 after the filter has seen the true scale. An attacker who is there
 from power-on on a vehicle that cruises at one speed can set the scale
-the filter learns. Detect leaves the state off by default.
+the filter learns.
+
+### What detect runs by default
+
+`spoofdet detect` puts three of the results above together: position
+drift 0.25, heading drift 1.0 (speed stays at 0.5) and the wheel scale
+state at 0.05. The threshold depends on the GNSS rate of the log: 13.5
+at 1 Hz, 17.0 at 5 Hz and 18.25 at 10 Hz from the drift tables, and in
+between a straight line in the log of the rate. Those thresholds were
+set with a heading drift of 0.5 and no scale state, so
+`detect_options.py` checks the combination without tuning anything: 500
+clean logs per rate, attacks from 60 s on 100 seeds.
+
+| GNSS | threshold | clean alarms/h | across 0.05 m/s | across 0.1 m/s | along 0.05 m/s | 5 m jump |
+|---|---|---|---|---|---|---|
+| 10 Hz | 18.25 | 1.08 | 0.98 (26 s) | 1.00 (13 s) | 1.00 (24 s) | 1.00 (0.6 s) |
+| 5 Hz | 17.0 | 1.07 | 0.97 (31 s) | 1.00 (17 s) | 0.98 (31 s) | 1.00 (1.0 s) |
+| 2 Hz | 15.0 | 0.93 | 0.95 (51 s) | 1.00 (26 s) | 0.96 (48 s) | 1.00 (2.5 s) |
+| 1 Hz | 13.5 | 0.98 | 0.95 (76 s) | 1.00 (35 s) | 0.98 (63 s) | 1.00 (5.0 s) |
+
+The rate holds at 2 Hz, whose threshold was only interpolated. The
+smaller position drift also wins back what the scale state cost: along
+0.05 m/s is found on every run at 10 Hz, against 0.80 with the state at
+drift 0.5. The state is on by default because the filter without it is
+useless with a radius 1 % off, and I would not count on a radius being
+known better than that. The price is the power-on attack above. Other clean logs at 10 Hz, 16.5 h
+each:
+
+| clean log | alarms/h |
+|---|---|
+| wheel radius +2 %, -5 % | 1.15, 1.15 |
+| 2 uT hard-iron offset | 1.15 |
+| no magnetometer | 0.61 |
+| slip 20 %, 2 s once a minute | 221 |
+| 2.06 m GNSS wander (60 s), modelled | 1.15 |
+| the same wander taken as white noise | 856 |
+
+With the wander modelled the drags are still close to chance: 0.25 and
+0.33 of the sideways 0.05 and 0.1 m/s ones and 0.13 of the along
+0.05 m/s ones, where false alarms alone give 0.16.
 
 ### LiDAR scans against the map
 
@@ -764,8 +801,8 @@ reported as an object: 6 of 150 clean runs did that, all before 7.5 s.
   a real receiver. The correlation time has to come from logs of the
   receiver in use.
 - A wheel radius 1 % off, or a 20 % slip episode once a minute, makes
-  every clean run alarm (above). `--wheel-scale-std` learns the radius
-  error and takes the clean rate back to 0.7 an hour, but an along
+  every clean run alarm (above). The wheel scale state learns the radius
+  error and takes the clean rate back to about one an hour, but an along
   drag that runs from power-on at a steady speed then hides in the
   learned scale. Slip is not handled.
 - The LiDAR alarms (above) are functions in `lidar.py`; the filter and
@@ -777,6 +814,6 @@ reported as an object: 6 of 150 clean runs did that, all before 7.5 s.
   the map lacks looks the same as a fake object.
 - The `spoofdet` command (README) runs the
   filter on a CSV log at the wheel and gyro rate, with GNSS and
-  magnetometer cells left empty between readings. Its CUSUM threshold
-  is the 10 Hz one whatever the GNSS rate, and wheel speed and gyro still
-  need one fixed common rate.
+  magnetometer cells left empty between readings. Wheel speed and gyro
+  need one fixed common rate, and the default thresholds were set with
+  that rate at 10 Hz.

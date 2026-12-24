@@ -1565,3 +1565,44 @@ GNSS  | window | median sd rad | max sd rad | over 0.2, refused
 
 The window is now 10 s for anything slower than 5 Hz. 1, 5 and 10 Hz
 logs keep the window they had, so no earlier result moves.
+
+Turned the three detect options I had been putting off into defaults:
+position drift 0.25 (12-07 to 12-10), heading drift 1.0 (12-14) and
+wheel scale sd 0.05 (12-17). The threshold now follows the GNSS rate of
+the log, 13.5 / 17.0 / 18.25 at 1 / 5 / 10 Hz, straight in log(rate) in
+between. Each had been measured with the others off, so
+experiments/detect_options.py runs them together, nothing tuned
+(24 min on 4 cores, run in two parts):
+
+```
+clean at 10 Hz with
+radius +2 %                   | 1.15/h (19, 17 h)
+radius -5 %                   | 1.15/h (19, 17 h)
+no magnetometer               | 0.61/h (10, 17 h)
+2 uT hard iron                | 1.15/h (19, 17 h)
+slip 20 %, 2 s a minute       | 221.48/h (3660, 17 h)
+2.06 m GNSS wander, modelled  | 1.15/h (19, 17 h)
+same, taken as 2.12 m white   | 856.46/h (14153, 17 h)
+found with the wander modelled (delay s): drag-across 0.05 | drag-across 0.1 | drag-along 0.05 | jump 5
+0.25 (227.7) | 0.33 (277.7) | 0.13 (179.4) | 1.00 (0.2)
+GNSS  | threshold | clean/h (alarms, h) | found (delay s): drag-across 0.05 | drag-across 0.1 | drag-along 0.05 | jump 5
+10 Hz | 18.25 | 1.08 (89, 83) | 0.98 (25.6) | 1.00 (12.7) | 1.00 (23.9) | 1.00 (0.6)
+ 5 Hz | 17.00 | 1.07 (88, 83) | 0.97 (31.4) | 1.00 (16.6) | 0.98 (31.4) | 1.00 (1.0)
+ 2 Hz | 15.01 | 0.93 (76, 82) | 0.95 (50.5) | 1.00 (25.5) | 0.96 (47.5) | 1.00 (2.5)
+ 1 Hz | 13.50 | 0.98 (80, 82) | 0.95 (76.0) | 1.00 (35.0) | 0.98 (63.0) | 1.00 (5.0)
+```
+
+- The clean rate holds at every rate, 2 Hz included, where the threshold
+  is only interpolated.
+- Along 0.05 m/s is back to 1.00 at 10 Hz. With the scale state and
+  drift 0.5 it was 0.80 (12-17), so the smaller drift pays for the state.
+- 19 alarms in four different rows looked wrong. The radius and hard-iron
+  logs have nearly the same alarms at the same times as the plain logs of
+  those seeds (also 19), because the filter learns both errors. The
+  wander logs alarm on other seeds at other times, so that 19 is chance.
+- With the wander modelled nothing changed: 0.25 and 0.33 where false
+  alarms alone give 0.16.
+
+The older scripts that ran detect on its defaults now pass the options
+they were run with (drift 0.5, threshold 10.5, no scale state). One log
+through each gives the same innovations or alarms as before the change.
