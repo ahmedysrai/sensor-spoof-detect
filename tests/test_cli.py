@@ -154,6 +154,14 @@ def test_position_drift_sets_only_along_and_across():
     np.testing.assert_array_equal(column_drifts(args, 3), [0.25, 0.25, 0.5])
 
 
+def test_heading_drift_sets_only_the_heading_column():
+    small = ["--position-drift", "0.25", "--heading-drift", "1.0"]
+    args = build_parser().parse_args(["detect", "a.csv", *small])
+    np.testing.assert_array_equal(column_drifts(args, 4), [0.25, 0.25, 0.5, 1.0])
+    # no magnetometer, no heading column
+    np.testing.assert_array_equal(column_drifts(args, 3), [0.25, 0.25, 0.5])
+
+
 def test_position_drift_finds_slow_drag_that_default_misses(tmp_path, capsys):
     log = str(tmp_path / "log.csv")
     common = ["--duration-s", "300", "--seed", "1", "--gnss-hz", "1"]

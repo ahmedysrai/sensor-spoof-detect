@@ -130,10 +130,13 @@ def fix_interval_s(log):
 
 def column_drifts(args, n_cols):
     """CUSUM drift per innovation column: along and across take
-    `--position-drift` when given, every other column takes `--drift`."""
+    `--position-drift` when given, heading takes `--heading-drift` when given,
+    and every column without its own option takes `--drift`."""
     drift = np.full(n_cols, args.drift)
     if args.position_drift is not None:
         drift[:2] = args.position_drift
+    if args.heading_drift is not None:
+        drift[3:] = args.heading_drift
     return drift
 
 
@@ -404,6 +407,13 @@ def build_parser():
         help="CUSUM drift on the along and across columns only (default: "
         "--drift); with 1 Hz GNSS, 0.25 and --threshold 13.5 find slow "
         "drags sooner at about 1 false alarm an hour",
+    )
+    d.add_argument(
+        "--heading-drift",
+        type=float,
+        metavar="DRIFT",
+        help="CUSUM drift on the magnetometer heading column only (default: "
+        "--drift); 1.0 halves the alarms after a hard-iron offset changes",
     )
     d.add_argument(
         "--threshold",
