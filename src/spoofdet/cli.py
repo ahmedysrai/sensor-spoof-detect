@@ -128,6 +128,16 @@ def fix_interval_s(log):
     return float(np.median(np.diff(t_fix)))
 
 
+def start_window_s(log):
+    """Default start-up window: 5 s, or 10 s and at least 10 fixes when the
+    GNSS is slower than 5 Hz. At 2 Hz, 5 s holds 10 fixes over half the
+    distance 1 Hz has in 10 s, and the start heading is often too poor for
+    the filter to accept."""
+    interval_s = fix_interval_s(log)
+    # 0.25, not 0.2: the interval of a 5 Hz log carries rounding
+    return max(10.0, 10.0 * interval_s) if interval_s > 0.25 else 5.0
+
+
 def column_drifts(args, n_cols):
     """CUSUM drift per innovation column: along and across take
     `--position-drift` when given, heading takes `--heading-drift` when given,
@@ -146,7 +156,7 @@ def detect(log, args):
     dt_s = float(np.median(np.diff(t_s)))
     start_s = args.start_s
     if start_s is None:
-        start_s = max(5.0, 10.0 * fix_interval_s(log))
+        start_s = start_window_s(log)
     n_init = max(2, round(start_s / dt_s))
     if len(t_s) <= n_init:
         raise ValueError(
@@ -391,8 +401,8 @@ def build_parser():
         "--start-s",
         type=float,
         metavar="S",
-        help="start-up window for the heading fit in s (default 5, or 10 GNSS "
-        "fix intervals if that is longer)",
+        help="start-up window for the heading fit in s (default 5, or 10 and "
+        "at least 10 fixes with GNSS slower than 5 Hz)",
     )
     d.add_argument(
         "--drift",

@@ -142,6 +142,15 @@ def test_detect_finds_sideways_drag_with_one_hz_fixes(tmp_path, capsys):
     assert 60.0 < first_s < 120.0
 
 
+@pytest.mark.parametrize("seed", ["3", "29"])
+def test_detect_starts_on_two_hz_fixes(tmp_path, seed):
+    # with a 5 s window the start heading sd was over the filter's 0.2 rad
+    # on these seeds and detect gave up with status 2
+    log = str(tmp_path / "log.csv")
+    main(["simulate", log, "--duration-s", "60", "--seed", seed, "--gnss-hz", "2"])
+    assert main(["detect", log]) == 0
+
+
 def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):
     assert main(["simulate", str(tmp_path / "a.csv"), "--gnss-hz", "3"]) == 2
     assert "does not divide" in capsys.readouterr().err

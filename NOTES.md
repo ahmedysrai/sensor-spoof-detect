@@ -1545,3 +1545,23 @@ counting scans before 10 s: object alarm on 6 of 150 clean runs, the last at 7.4
   no way back. Scans now count from 10 s. Not fixed in fit_scan: it
   could try the fit both with and without the drop and keep the one
   that leaves fewer beams short.
+
+## 2026-12-24
+
+`spoofdet detect` refused 47 of 500 clean logs with 2 Hz GNSS ("start
+heading sd is 0.21 rad"). I had only ever run 10, 5 and 1 Hz. The start
+window was 5 s or 10 fix intervals, so 2 Hz got 10 fixes in 5 s, half
+the distance 1 Hz gets for the same number of fixes. Start heading sd by
+rate, 500 simulated logs each (scratch run, seeds 0-99 and 3000-3399):
+
+```
+GNSS  | window | median sd rad | max sd rad | over 0.2, refused
+10 Hz |    5 s |         0.070 |      0.093 | 0
+ 5 Hz |    5 s |         0.099 |      0.151 | 0
+ 2 Hz |    5 s |         0.156 |      0.375 | 47
+ 2 Hz |   10 s |         0.056 |      0.069 | 0
+ 1 Hz |   10 s |         0.079 |      0.109 | 0
+```
+
+The window is now 10 s for anything slower than 5 Hz. 1, 5 and 10 Hz
+logs keep the window they had, so no earlier result moves.
