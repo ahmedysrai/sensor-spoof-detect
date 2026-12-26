@@ -231,9 +231,9 @@ def cmd_detect(args):
     if args.out:
         cols = np.column_stack([t_s, nis_vals, nu_track, alarms.any(axis=1)])
         header = ",".join(["t_s", "nis"] + [f"nu_{c}" for c in names] + ["alarm"])
-        np.savetxt(
-            args.out, cols, delimiter=",", header=header, comments="", fmt="%.6g"
-        )
+        # 6 digits would write every Unix time in a log as the same number
+        fmt = ["%.15g"] + ["%.6g"] * (cols.shape[1] - 1)
+        np.savetxt(args.out, cols, delimiter=",", header=header, comments="", fmt=fmt)
 
     any_alarm = alarms.any(axis=1)
     intervals = alarm_intervals(t_s, any_alarm, args.merge_gap_s)

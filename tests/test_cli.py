@@ -91,6 +91,18 @@ def test_detect_out_has_one_row_per_sample(tmp_path):
     assert np.isnan(steps[:50, 1]).all() and np.isfinite(steps[50:, 1]).all()
 
 
+def test_detect_out_keeps_unix_times_apart(tmp_path):
+    log, out = tmp_path / "log.csv", tmp_path / "steps.csv"
+    main(["simulate", str(log), "--duration-s", "30"])
+    head, *rows = [r.split(",") for r in log.read_text().splitlines()]
+    for r in rows:
+        r[0] = f"{1766700000 + float(r[0]):.1f}"
+    write(log, ",".join(head), rows)
+    main(["detect", str(log), "--out", str(out)])
+    lines = out.read_text().splitlines()[1:]
+    assert [ln.split(",")[0] for ln in lines] == [r[0].removesuffix(".0") for r in rows]
+
+
 def test_detect_reports_bad_log_with_status_2(tmp_path, capsys):
     p = write(tmp_path / "a.csv", "t_s,east_m", [[0, 0]])
     assert main(["detect", str(p)]) == 2
