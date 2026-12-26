@@ -1606,3 +1606,22 @@ GNSS  | threshold | clean/h (alarms, h) | found (delay s): drag-across 0.05 | dr
 The older scripts that ran detect on its defaults now pass the options
 they were run with (drift 0.5, threshold 10.5, no scale state). One log
 through each gives the same innovations or alarms as before the change.
+
+## 2026-12-26
+
+Edited simulated logs to look like files from other loggers and put them
+through detect. The simulator only ever writes the columns detect reads
+and starts at t = 0, so the tests had missed three things:
+
+- With Unix times in `t_s` the alarms were right but every row of `--out`
+  had the time 1.7667e+09.
+- One more column (a fix mode, an hdop with gaps) was refused as "empty
+  or non-finite value on line 2".
+- A byte order mark, which Excel's "CSV UTF-8" adds, gave "missing
+  column(s) t_s".
+
+All three are fixed, and those copies now give the same alarms as the
+plain log. UTM-sized coordinates and CRLF line ends were fine already.
+
+Still open: a log with no fix in its first 5 s is refused, although the
+filter could start at the first fix.

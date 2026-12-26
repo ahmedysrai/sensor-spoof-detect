@@ -13,7 +13,7 @@ magnetometer columns are the horizontal body-frame reading, forward and
 left. The rows come at the wheel and gyro rate, which need a value on
 every row. GNSS and magnetometer cells may be empty on rows where that
 sensor had no new reading, so a 1 Hz receiver goes in as is, without
-holding or interpolating its fixes.
+holding or interpolating its fixes. Other columns are ignored.
 """
 
 import argparse
@@ -46,7 +46,7 @@ THRESHOLDS = [13.5, 17.0, 18.25]
 
 
 def read_log(path):
-    """Columns of a CSV log as a dict of float arrays, checked for use.
+    """The columns detect uses from a CSV log, as a dict of float arrays.
 
     Raises ValueError for a missing column, a non-numeric cell, an empty
     cell in a column that needs a value on every row (time, speed, yaw
@@ -55,7 +55,8 @@ def read_log(path):
     spaced (within 1 % of the median step). Empty GNSS and magnetometer
     cells stay NaN.
     """
-    with open(path) as f:
+    # utf-8-sig: spreadsheets put a byte order mark before the first name
+    with open(path, encoding="utf-8-sig") as f:
         header = [h.strip() for h in f.readline().split(",")]
     missing = [c for c in REQUIRED if c not in header]
     if missing:
@@ -63,6 +64,8 @@ def read_log(path):
     has_mag = [c in header for c in MAG]
     if any(has_mag) and not all(has_mag):
         raise ValueError(f"{path}: need both {MAG[0]} and {MAG[1]}, or neither")
+    names = [c for c in REQUIRED + MAG if c in header]
+    use = [header.index(c) for c in names]
     # genfromtxt reads empty and non-numeric cells as NaN; this tells them
     # apart, since only empty ones are allowed, and only in some columns
     try:
@@ -78,14 +81,14 @@ def read_log(path):
         raise ValueError(
             f"{path}: {data.shape[1]} values per row, header has {len(header)}"
         )
-    sparse = [i for i, h in enumerate(header) if h in ("east_m", "north_m", *MAG)]
-    empty = text == ""
-    empty[:, [i for i in range(len(header)) if i not in sparse]] = False
+    data, text = data[:, use], text[:, use]
+    sparse = [c in ("east_m", "north_m", *MAG) for c in names]
+    empty = (text == "") & sparse
     bad = np.flatnonzero((~np.isfinite(data) & ~empty).any(axis=1))
     if len(bad):
         # +2: one for the header, one for counting rows from 1
         raise ValueError(f"{path}: empty or non-finite value on line {bad[0] + 2}")
-    log = {name: data[:, i] for i, name in enumerate(header)}
+    log = {name: data[:, i] for i, name in enumerate(names)}
     for pair in (["east_m", "north_m"], MAG):
         if pair[0] not in log:
             continue

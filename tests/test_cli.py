@@ -132,6 +132,21 @@ def test_read_log_rejects_half_a_magnetometer_reading(tmp_path):
         read_log(p)
 
 
+def test_read_log_ignores_other_columns(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text("mode," + HEADER + ",hdop\nauto,0,1,2,1,0,\nauto,0.1,3,4,1,0,0.9\n")
+    log = read_log(p)
+    assert list(log) == HEADER.split(",")
+    np.testing.assert_array_equal(log["t_s"], [0.0, 0.1])
+    np.testing.assert_array_equal(log["north_m"], [2.0, 4.0])
+
+
+def test_read_log_accepts_byte_order_mark(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text(HEADER + "\n0,1,2,1,0\n0.1,3,4,1,0\n", encoding="utf-8-sig")
+    np.testing.assert_array_equal(read_log(p)["t_s"], [0.0, 0.1])
+
+
 def test_read_log_rejects_log_without_fixes(tmp_path):
     p = tmp_path / "a.csv"
     p.write_text(HEADER + "\n0,,,1,0\n0.1,,,1,0\n")
