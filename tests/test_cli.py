@@ -25,6 +25,13 @@ def test_read_log_rejects_missing_column(tmp_path):
         read_log(p)
 
 
+def test_read_log_rejects_header_without_rows(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text(HEADER + "\n\n")
+    with pytest.raises(ValueError, match="no rows after the header"):
+        read_log(p)
+
+
 def test_read_log_rejects_one_magnetometer_column(tmp_path):
     rows = [[0.1 * k, 0, 0, 1, 0, 20] for k in range(3)]
     p = write(tmp_path / "a.csv", HEADER + ",mag_fwd_ut", rows)
@@ -182,6 +189,32 @@ def test_detect_starts_on_two_hz_fixes(tmp_path, seed):
 def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):
     assert main(["simulate", str(tmp_path / "a.csv"), "--gnss-hz", "3"]) == 2
     assert "does not divide" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        ["detect", "--field-ut", "0"],
+        ["detect", "--gnss-corr-time-s", "0"],
+        ["detect", "--gnss-std", "nan"],
+        ["detect", "--threshold", "-5"],
+        ["detect", "--drift", "-0.1"],
+        ["detect", "--hard-iron-hold-s", "inf"],
+        ["simulate", "--gnss-hz", "0"],
+    ],
+)
+def test_sensor_options_out_of_range_name_the_option(option, capsys):
+    with pytest.raises(SystemExit) as e:
+        main([option[0], "a.csv", *option[1:]])
+    assert e.value.code == 2
+    assert f"argument {option[1]}: {option[2]} is not" in capsys.readouterr().err
+
+
+def test_zero_switches_off_the_optional_filter_states():
+    off = ["--wheel-scale-std", "--gyro-offset-std-dps", "--hard-iron-std-ut"]
+    args = build_parser().parse_args(["detect", "a.csv", *(f"{o}=0" for o in off)])
+    assert args.wheel_scale_std == args.gyro_offset_std_dps == 0
+    assert args.hard_iron_std_ut == 0
 
 
 def test_position_drift_sets_only_along_and_across():

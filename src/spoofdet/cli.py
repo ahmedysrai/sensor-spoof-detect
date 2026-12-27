@@ -48,7 +48,7 @@ THRESHOLDS = [13.5, 17.0, 18.25]
 def read_log(path):
     """The columns detect uses from a CSV log, as a dict of float arrays.
 
-    Raises ValueError for a missing column, a non-numeric cell, an empty
+    Raises ValueError for a missing column, no rows, a non-numeric cell, an empty
     cell in a column that needs a value on every row (time, speed, yaw
     rate), a fix or magnetometer reading with only one of its two cells
     filled, no GNSS fixes at all, or sample times that are not evenly
@@ -58,12 +58,15 @@ def read_log(path):
     # utf-8-sig: spreadsheets put a byte order mark before the first name
     with open(path, encoding="utf-8-sig") as f:
         header = [h.strip() for h in f.readline().split(",")]
+        has_rows = any(line.strip() for line in f)
     missing = [c for c in REQUIRED if c not in header]
     if missing:
         raise ValueError(f"{path}: missing column(s) {', '.join(missing)}")
     has_mag = [c in header for c in MAG]
     if any(has_mag) and not all(has_mag):
         raise ValueError(f"{path}: need both {MAG[0]} and {MAG[1]}, or neither")
+    if not has_rows:
+        raise ValueError(f"{path}: no rows after the header")
     names = [c for c in REQUIRED + MAG if c in header]
     use = [header.index(c) for c in names]
     # genfromtxt reads empty and non-numeric cells as NaN; this tells them
@@ -307,6 +310,20 @@ def cmd_simulate(args):
     return 0
 
 
+def positive(text):
+    v = float(text)
+    if not 0 < v < np.inf:
+        raise argparse.ArgumentTypeError(f"{text} is not a finite number above 0")
+    return v
+
+
+def non_negative(text):
+    v = float(text)
+    if not 0 <= v < np.inf:
+        raise argparse.ArgumentTypeError(f"{text} is not a finite number, 0 or more")
+    return v
+
+
 def build_parser():
     p = argparse.ArgumentParser(
         prog="spoofdet", description="Find spoofed GNSS fixes in a sensor log."
@@ -325,7 +342,7 @@ def build_parser():
     d.add_argument("--out", help="write per-step NIS, innovations and alarms here")
     d.add_argument(
         "--gnss-std",
-        type=float,
+        type=positive,
         default=1.5,
         metavar="M",
         help="GNSS position sd per axis in m, the white part only when "
@@ -333,7 +350,7 @@ def build_parser():
     )
     d.add_argument(
         "--gnss-corr-std",
-        type=float,
+        type=non_negative,
         default=0.0,
         metavar="M",
         help="sd per axis of a slow (Gauss-Markov) GNSS error in m, estimated "
@@ -341,21 +358,21 @@ def build_parser():
     )
     d.add_argument(
         "--gnss-corr-time-s",
-        type=float,
+        type=positive,
         default=60.0,
         metavar="S",
         help="correlation time of that error in s (default 60)",
     )
     d.add_argument(
         "--speed-std",
-        type=float,
+        type=positive,
         default=0.05,
         metavar="MPS",
         help="wheel speed sd in m/s (default 0.05)",
     )
     d.add_argument(
         "--wheel-scale-std",
-        type=float,
+        type=non_negative,
         default=0.05,
         metavar="F",
         help="prior sd of a constant wheel speed scale error (a wrong wheel "
@@ -364,21 +381,21 @@ def build_parser():
     )
     d.add_argument(
         "--gyro-std",
-        type=float,
+        type=non_negative,
         default=5.5e-4,
         metavar="RADPS",
         help="gyro sd per sample in rad/s (default 5.5e-4, BMI088 at 10 Hz)",
     )
     d.add_argument(
         "--accel-std",
-        type=float,
+        type=non_negative,
         default=0.2,
         metavar="MPS2",
         help="along-track acceleration sd in m/s^2 (default 0.2)",
     )
     d.add_argument(
         "--gyro-offset-std-dps",
-        type=float,
+        type=non_negative,
         default=1.0,
         metavar="DPS",
         help="prior sd of the gyro zero-rate offset in deg/s, 0 to "
@@ -386,28 +403,28 @@ def build_parser():
     )
     d.add_argument(
         "--gyro-offset-walk",
-        type=float,
+        type=non_negative,
         default=1.1e-4,
         metavar="W",
         help="offset random walk in rad/s per sqrt(s) (default 1.1e-4)",
     )
     d.add_argument(
         "--mag-noise-ut",
-        type=float,
+        type=positive,
         default=0.6,
         metavar="UT",
         help="magnetometer noise per axis in uT (default 0.6, BMM150)",
     )
     d.add_argument(
         "--field-ut",
-        type=float,
+        type=positive,
         default=25.0,
         metavar="UT",
         help="horizontal field at the site in uT (default 25)",
     )
     d.add_argument(
         "--hard-iron-std-ut",
-        type=float,
+        type=non_negative,
         default=2.0,
         metavar="UT",
         help="prior sd of the hard-iron offset in uT, 0 to not "
@@ -415,7 +432,7 @@ def build_parser():
     )
     d.add_argument(
         "--hard-iron-hold-s",
-        type=float,
+        type=non_negative,
         metavar="S",
         help="stop learning the hard-iron offset this many s after the first "
         "sample and keep the estimate for the rest of the log; the drive "
@@ -423,39 +440,39 @@ def build_parser():
     )
     d.add_argument(
         "--start-s",
-        type=float,
+        type=positive,
         metavar="S",
         help="start-up window for the heading fit in s (default 5, or 10 and "
         "at least 10 fixes with GNSS slower than 5 Hz)",
     )
     d.add_argument(
         "--drift",
-        type=float,
+        type=non_negative,
         help="CUSUM drift in innovation sd, on every column (default: 0.25 on "
         "along and across, 0.5 on speed, 1.0 on heading)",
     )
     d.add_argument(
         "--position-drift",
-        type=float,
+        type=non_negative,
         metavar="DRIFT",
         help="CUSUM drift on the along and across columns only",
     )
     d.add_argument(
         "--heading-drift",
-        type=float,
+        type=non_negative,
         metavar="DRIFT",
         help="CUSUM drift on the magnetometer heading column only",
     )
     d.add_argument(
         "--threshold",
-        type=float,
+        type=positive,
         help="CUSUM threshold (default: 13.5 with 1 Hz GNSS, 17 with 5 Hz, "
         "18.25 with 10 Hz, about 1 false alarm an hour with the default "
         "drifts and the other sensors at 10 Hz; other drifts need their own)",
     )
     d.add_argument(
         "--merge-gap-s",
-        type=float,
+        type=non_negative,
         default=30.0,
         metavar="S",
         help="alarms closer than this go in one interval (default 30)",
@@ -466,7 +483,7 @@ def build_parser():
     s.add_argument("log", help="CSV file to write")
     s.add_argument(
         "--duration-s",
-        type=float,
+        type=positive,
         default=600.0,
         metavar="S",
         help="length in s (default 600)",
@@ -474,7 +491,7 @@ def build_parser():
     s.add_argument("--seed", type=int, default=0)
     s.add_argument(
         "--gnss-hz",
-        type=float,
+        type=positive,
         default=10.0,
         metavar="HZ",
         help="GNSS fix rate, a divisor of 10 Hz; rows between fixes get empty "
@@ -482,14 +499,14 @@ def build_parser():
     )
     s.add_argument(
         "--gnss-std",
-        type=float,
+        type=non_negative,
         default=1.5,
         metavar="M",
         help="white GNSS error sd per axis in m (default 1.5)",
     )
     s.add_argument(
         "--gnss-corr-std",
-        type=float,
+        type=non_negative,
         default=0.0,
         metavar="M",
         help="sd per axis of a time-correlated (Gauss-Markov) GNSS error in m, "
@@ -497,7 +514,7 @@ def build_parser():
     )
     s.add_argument(
         "--gnss-corr-time-s",
-        type=float,
+        type=positive,
         default=60.0,
         metavar="S",
         help="correlation time of that error in s (default 60)",
@@ -545,14 +562,14 @@ def build_parser():
     )
     s.add_argument(
         "--slip-per-min",
-        type=float,
+        type=non_negative,
         default=0.0,
         metavar="N",
         help="wheel slip episodes a minute on average, at random times (default 0)",
     )
     s.add_argument(
         "--slip-s",
-        type=float,
+        type=non_negative,
         default=2.0,
         metavar="S",
         help="length of one slip episode in s (default 2)",
