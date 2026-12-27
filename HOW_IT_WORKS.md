@@ -59,9 +59,9 @@ heading takes the gyro.
 
 The filter needs a heading to start from. A straight-line fit to the first
 2 s of fixes failed on one seed in 200, and a longer one would be biased by
-the turns inside it. `fit_start_heading` therefore dead-reckons the first
-5 s (10 s or more when GNSS is slower than 5 Hz) from wheel speed and gyro
-and solves for the final position and heading. With $c = \cos\psi$ and
+the turns inside it. `fit_start_heading` therefore dead-reckons the
+5 s after the first fix (10 s or more when GNSS is slower than 5 Hz) from
+wheel speed and gyro and solves for the final position and heading. With $c = \cos\psi$ and
 $s = \sin\psi$ every fix is linear in $(e, n, c, s)$, so it is one
 least-squares solve and the turns cost nothing.
 

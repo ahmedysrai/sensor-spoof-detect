@@ -174,17 +174,24 @@ def cusum_threshold(log, args):
 
 
 def detect(log, args):
-    """Filter the log; returns the NIS, track-frame innovations and alarms."""
-    t_s = log["t_s"]
-    dt_s = float(np.median(np.diff(t_s)))
+    """Filter the log; returns the NIS, track-frame innovations and alarms.
+
+    A receiver that is still searching when the log starts leaves the first
+    rows without a fix. The start-up window opens at the first fix, and the
+    rows before it are NaN in the NIS and innovations, with no alarms.
+    """
+    dt_s = float(np.median(np.diff(log["t_s"])))
     start_s = args.start_s
     if start_s is None:
         start_s = start_window_s(log)
+    k_fix = int(np.argmax(np.isfinite(log["east_m"])))
+    log = {name: col[k_fix:] for name, col in log.items()}
+    t_s = log["t_s"]
     n_init = max(2, round(start_s / dt_s))
     if len(t_s) <= n_init:
         raise ValueError(
-            f"{len(t_s)} samples, the {start_s:g} s start-up window alone "
-            f"needs {n_init}"
+            f"{len(t_s)} samples from the first GNSS fix on, the {start_s:g} s "
+            f"start-up window alone needs {n_init}"
         )
     kwargs = {}
     if args.gnss_corr_std > 0:
@@ -202,7 +209,10 @@ def detect(log, args):
         if args.hard_iron_std_ut > 0:
             kwargs["hard_iron_std_ut"] = args.hard_iron_std_ut
             kwargs["field_ut"] = args.field_ut
-            kwargs["hard_iron_hold_s"] = args.hard_iron_hold_s
+            if args.hard_iron_hold_s is not None:
+                # the option counts from the start of the log
+                hold_s = args.hard_iron_hold_s - k_fix * dt_s
+                kwargs["hard_iron_hold_s"] = max(0.0, hold_s)
     if args.hard_iron_hold_s is not None and "hard_iron_hold_s" not in kwargs:
         raise ValueError(
             "--hard-iron-hold-s needs the magnetometer columns and "
@@ -222,6 +232,11 @@ def detect(log, args):
     )
     drifts = column_drifts(args, nu_track.shape[1])
     alarms, _ = cusum(nu_track, drifts, cusum_threshold(log, args))
+    if k_fix:
+        before = np.full((k_fix, nu_track.shape[1]), np.nan)
+        nis_vals = np.r_[before[:, 0], nis_vals]
+        nu_track = np.vstack([before, nu_track])
+        alarms = np.vstack([np.zeros(before.shape, dtype=bool), alarms])
     return nis_vals, nu_track, alarms
 
 
@@ -251,6 +266,9 @@ def cmd_detect(args):
         f"{args.log}: {len(t_s)} samples, {t_s[-1] - t_s[0]:.1f} s, {sensors}; "
         f"threshold {cusum_threshold(log, args):.4g}"
     )
+    if np.isnan(log["east_m"][0]):
+        checked = t_s[np.isfinite(nis_vals)]
+        print(f"no GNSS fix in the first row; fixes checked from {checked[0]:.1f} s")
     if not intervals:
         print("no alarms")
         return 0
@@ -442,8 +460,8 @@ def build_parser():
         "--start-s",
         type=positive,
         metavar="S",
-        help="start-up window for the heading fit in s (default 5, or 10 and "
-        "at least 10 fixes with GNSS slower than 5 Hz)",
+        help="start-up window for the heading fit in s, from the first fix "
+        "(default 5, or 10 and at least 10 fixes with GNSS slower than 5 Hz)",
     )
     d.add_argument(
         "--drift",

@@ -1625,3 +1625,29 @@ plain log. UTM-sized coordinates and CRLF line ends were fine already.
 
 Still open: a log with no fix in its first 5 s is refused, although the
 filter could start at the first fix.
+
+## 2026-12-27
+
+`detect` now opens the start window at the first fix, so logs that begin
+while the receiver is still searching work. Checked on 40 simulated logs of
+300 s per row, seeds 1000 to 1039, with the first fixes blanked:
+
+```
+GNSS   first fix   refused before   refused now
+10 Hz  0 s         0                0
+10 Hz  3 s         35               0
+10 Hz  20 s        40               0
+1 Hz   0 s         0                0
+1 Hz   3 s         0                0
+1 Hz   20 s        40               0
+```
+
+The 3 s row at 10 Hz is worse than I wrote yesterday: the log did not need
+to miss all of the first 5 s. With 2 s of fixes left in the window the start
+heading sd is over the 0.2 rad limit on most seeds. After a late start a
+0.1 m/s sideways drag from 100 s was found on all 40 runs of every row, the
+same as with fixes from the start. False alarms are too few in 3.3 h a row
+to compare.
+
+Still refused: a vehicle that stands still for the whole window after the
+first fix. The simulator never stops, so this has not come up in a run.

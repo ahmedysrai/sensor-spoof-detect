@@ -186,6 +186,57 @@ def test_detect_starts_on_two_hz_fixes(tmp_path, seed):
     assert main(["detect", log]) == 0
 
 
+def blank_first_fixes(path, until_s):
+    head, *rows = [r.split(",") for r in path.read_text().splitlines()]
+    for r in rows:
+        if float(r[0]) < until_s:
+            r[1] = r[2] = ""
+    return write(path, ",".join(head), rows)
+
+
+def test_detect_starts_at_the_first_fix(tmp_path, capsys):
+    p = tmp_path / "log.csv"
+    attack = ["--attack", "drag-across", "--size", "0.2"]
+    main(["simulate", str(p), "--duration-s", "120", "--seed", "1", *attack])
+    late = read_log(blank_first_fixes(p, 12.0))
+    args = build_parser().parse_args(["detect", str(p)])
+    nis_late, nu_late, alarms_late = detect(late, args)
+    # same as a log that was only switched on at 12 s, up to the rounding of
+    # the median sample step
+    cut = {name: col[120:] for name, col in late.items()}
+    nis_cut, nu_cut, alarms_cut = detect(cut, args)
+    assert len(nis_late) == 1200 and alarms_cut.any()
+    np.testing.assert_allclose(nis_late[120:], nis_cut, atol=1e-6)
+    np.testing.assert_allclose(nu_late[120:], nu_cut, atol=1e-6)
+    np.testing.assert_array_equal(alarms_late[120:], alarms_cut)
+    assert np.isnan(nis_late[:120]).all() and not alarms_late[:120].any()
+    capsys.readouterr()
+    assert main(["detect", str(p)]) == 1
+    assert "fixes checked from 17.0 s" in capsys.readouterr().out.splitlines()[1]
+
+
+def test_hard_iron_hold_time_counts_from_the_log_start_with_a_late_fix(tmp_path):
+    p = tmp_path / "log.csv"
+    main(["simulate", str(p), "--duration-s", "60", "--seed", "3"])
+    log = read_log(blank_first_fixes(p, 12.0))
+    _, free, _ = detect(log, build_parser().parse_args(["detect", "a"]))
+    hold = ["--hard-iron-hold-s", "30"]
+    _, held, _ = detect(log, build_parser().parse_args(["detect", "a", *hold]))
+    before = log["t_s"] <= 30.0 + 1e-9
+    np.testing.assert_array_equal(free[before], held[before])
+    # 1 s later the held offset shows; 12 s later would be a hold at 42 s
+    soon = ~before & (log["t_s"] < 31.0)
+    assert not np.allclose(free[soon], held[soon])
+
+
+def test_detect_refuses_log_whose_only_fix_is_the_last_row(tmp_path, capsys):
+    p = tmp_path / "log.csv"
+    main(["simulate", str(p), "--duration-s", "30"])
+    blank_first_fixes(p, 29.85)
+    assert main(["detect", str(p)]) == 2
+    assert "1 samples from the first GNSS fix on" in capsys.readouterr().err
+
+
 def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):
     assert main(["simulate", str(tmp_path / "a.csv"), "--gnss-hz", "3"]) == 2
     assert "does not divide" in capsys.readouterr().err

@@ -43,7 +43,9 @@ The log is a CSV with a header and one row per sample at a fixed rate:
 | `mag_fwd_ut`, `mag_left_ut` | horizontal magnetometer in the body frame, optional |
 
 Other columns are ignored. Leave the GNSS and magnetometer cells empty on rows
-without a new reading, so a 1 Hz receiver goes in without resampling. `--out`
+without a new reading, so a 1 Hz receiver goes in without resampling. The log
+may start before the receiver has a fix, but the vehicle has to be moving in
+the 5 to 10 s after the first one, where the filter gets its heading. `--out`
 writes the NIS, the innovations and the alarm flag per step. The exit status
 is 0 with no alarms, 1 with alarms and 2 for a log it cannot use.
 
