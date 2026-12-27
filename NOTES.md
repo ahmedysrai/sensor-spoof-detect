@@ -1650,4 +1650,7 @@ same as with fixes from the start. False alarms are too few in 3.3 h a row
 to compare.
 
 Still refused: a vehicle that stands still for the whole window after the
-first fix. The simulator never stops, so this has not come up in a run.
+first fix. The simulator never stops, so no test had met it; with 30 s of
+zero wheel speed put in front of a log the only message was "Singular
+matrix". It now says that the wheel speed is zero. Skipping ahead to the
+first movement would be the better answer.

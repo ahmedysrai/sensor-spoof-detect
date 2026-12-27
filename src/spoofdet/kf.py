@@ -205,7 +205,8 @@ def fit_start_heading(fixes_m, speed_mps, yaw_rate_radps, dt_s, gnss_std_m):
     Rows of `fixes_m` that are NaN (no fix on that sample, for a receiver
     slower than the wheel and gyro rate) are left out of the solve; the
     dead reckoning still uses every sample. Raises ValueError with fewer
-    than two fixes, which leave the four unknowns underdetermined.
+    than two fixes, or no motion between them, which leave the four unknowns
+    underdetermined.
     """
     n = len(fixes_m)
     have = np.isfinite(fixes_m).all(axis=1)
@@ -222,6 +223,11 @@ def fit_start_heading(fixes_m, speed_mps, yaw_rate_radps, dt_s, gnss_std_m):
         * np.column_stack([np.cos(rel_psi[:-1]), np.sin(rel_psi[:-1])])
     )
     d = -np.r_[np.cumsum(step[::-1], axis=0)[::-1], np.zeros((1, 2))]
+    if not np.ptp(d[have], axis=0).any():
+        raise ValueError(
+            f"wheel speed is zero through the {n}-sample start window; the "
+            "vehicle has to move there to fit a heading"
+        )
     A = np.zeros((2 * n, 4))
     A[0::2] = np.column_stack([np.ones(n), np.zeros(n), d[:, 0], -d[:, 1]])
     A[1::2] = np.column_stack([np.zeros(n), np.ones(n), d[:, 1], d[:, 0]])

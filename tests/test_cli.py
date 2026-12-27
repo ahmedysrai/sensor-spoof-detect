@@ -237,6 +237,17 @@ def test_detect_refuses_log_whose_only_fix_is_the_last_row(tmp_path, capsys):
     assert "1 samples from the first GNSS fix on" in capsys.readouterr().err
 
 
+def test_detect_says_when_the_vehicle_is_parked_at_the_start(tmp_path, capsys):
+    p = tmp_path / "log.csv"
+    main(["simulate", str(p), "--duration-s", "30"])
+    head, *rows = [r.split(",") for r in p.read_text().splitlines()]
+    for r in rows[:100]:
+        r[3] = "0"
+    write(p, ",".join(head), rows)
+    assert main(["detect", str(p)]) == 2
+    assert "wheel speed is zero" in capsys.readouterr().err
+
+
 def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):
     assert main(["simulate", str(tmp_path / "a.csv"), "--gnss-hz", "3"]) == 2
     assert "does not divide" in capsys.readouterr().err
