@@ -44,10 +44,11 @@ The log is a CSV with a header and one row per sample at a fixed rate:
 
 Other columns are ignored. Leave the GNSS and magnetometer cells empty on rows
 without a new reading, so a 1 Hz receiver goes in without resampling. The log
-may start before the receiver has a fix, but the vehicle has to be moving in
-the 5 to 10 s after the first one, where the filter gets its heading. `--out`
-writes the NIS, the innovations and the alarm flag per step. The exit status
-is 0 with no alarms, 1 with alarms and 2 for a log it cannot use.
+may start before the receiver has a fix or with the vehicle parked: the filter
+gets its heading from the first 5 to 10 s of driving with fixes, and checks
+nothing before that. `--out` writes the NIS, the innovations and the alarm
+flag per step. The exit status is 0 with no alarms, 1 with alarms and 2 for a
+log it cannot use.
 
 The noise defaults are the Bosch BMI088 gyro and BMM150 magnetometer
 datasheet figures, plus assumed values for GNSS (1.5 m per axis) and wheel
@@ -117,7 +118,10 @@ scans.
   times an hour.
 - The LiDAR check assumes an exact map and an empty room. A real box that the
   map lacks looks the same as a fake object.
-- The simulated vehicle is planar, never stops and never slides sideways.
+- Fixes that come in while the vehicle is still parked at the start are not
+  checked, so a pull that is over by the pull-away goes unseen.
+- The simulated vehicle is planar, never slides sideways and never stops once
+  it is moving.
 
 HOW_IT_WORKS.md has the filters, the detectors, what the simulation assumes
 and the script behind every number, with run times.

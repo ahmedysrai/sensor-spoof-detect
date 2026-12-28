@@ -23,7 +23,12 @@ import numpy as np
 
 from spoofdet.attacks import drag_across_track, drag_along_track, drag_off, jump
 from spoofdet.cusum import cusum
-from spoofdet.kf import mag_heading, run_gnss_odo_gyro_filter
+from spoofdet.kf import (
+    MAX_START_HEADING_STD_RAD,
+    fit_start_heading,
+    mag_heading,
+    run_gnss_odo_gyro_filter,
+)
 from spoofdet.sim import (
     Trajectory,
     gnss_correlated_error,
@@ -152,6 +157,53 @@ def start_window_s(log):
     return max(10.0, 10.0 * interval_s) if interval_s > 0.25 else 5.0
 
 
+def first_movement(speed_mps, dt_s, speed_std_mps):
+    """First sample from which the wheel speed averages clearly above zero
+    over 1 s: over 5 sd of that mean, so the noise of a parked vehicle's
+    reading does not pass for movement. None if it never does."""
+    n = min(max(1, round(1.0 / dt_s)), len(speed_mps))
+    mean_mps = np.convolve(speed_mps, np.ones(n) / n, "valid")
+    moving = np.abs(mean_mps) > 5.0 * speed_std_mps / np.sqrt(n)
+    return int(np.argmax(moving)) if moving.any() else None
+
+
+def start_rows(log, args):
+    """Row of the first GNSS fix, the row where the start window opens, and
+    the window's length in rows.
+
+    It opens at the first fix, or where the vehicle moves off after it. A
+    slow pull-away, or a nudge before the real one, can leave too little
+    distance in the window for a heading; it then opens later, 1 s at a
+    time, at the first place that is good enough.
+    """
+    dt_s = float(np.median(np.diff(log["t_s"])))
+    start_s = args.start_s if args.start_s is not None else start_window_s(log)
+    n_init = max(2, round(start_s / dt_s))
+    k_fix = int(np.argmax(np.isfinite(log["east_m"])))
+    k_move = first_movement(log["speed_mps"][k_fix:], dt_s, args.speed_std)
+    if k_move is None:
+        raise ValueError(
+            "the wheel speed never shows the vehicle moving after the first "
+            "GNSS fix; it has to move to fit a heading"
+        )
+    fixes_m = np.column_stack([log["east_m"], log["north_m"]])
+    fit_std_m = np.hypot(args.gnss_std, args.gnss_corr_std)
+    step = max(1, round(1.0 / dt_s))
+    for k in range(k_fix + k_move, len(fixes_m) - n_init, step):
+        rows = slice(k, k + n_init)
+        speed, yaw_rate = log["speed_mps"][rows], log["yaw_rate_radps"][rows]
+        try:
+            _, _, psi_var, _ = fit_start_heading(
+                fixes_m[rows], speed, yaw_rate, dt_s, fit_std_m
+            )
+        except ValueError:  # under two fixes, or stopped again
+            continue
+        if psi_var <= MAX_START_HEADING_STD_RAD**2:
+            return k_fix, k, n_init
+    # nowhere: the filter says what is wrong with the first try
+    return k_fix, k_fix + k_move, n_init
+
+
 def column_drifts(args, n_cols):
     """CUSUM drift per innovation column: DRIFTS, or `--drift` on every column
     when given, with `--position-drift` (along and across) and
@@ -178,22 +230,19 @@ def cusum_threshold(log, args):
 def detect(log, args):
     """Filter the log; returns the NIS, track-frame innovations and alarms.
 
-    A receiver that is still searching when the log starts leaves the first
-    rows without a fix. The start-up window opens at the first fix, and the
-    rows before it are NaN in the NIS and innovations, with no alarms.
+    The start-up window needs fixes and a moving vehicle to fit a heading,
+    so it opens where start_rows finds both. The rows before are NaN in the
+    NIS and innovations, with no alarms: fixes that come in while the vehicle
+    is parked are not checked.
     """
     dt_s = float(np.median(np.diff(log["t_s"])))
-    start_s = args.start_s
-    if start_s is None:
-        start_s = start_window_s(log)
-    k_fix = int(np.argmax(np.isfinite(log["east_m"])))
-    log = {name: col[k_fix:] for name, col in log.items()}
+    _, k_start, n_init = start_rows(log, args)
+    log = {name: col[k_start:] for name, col in log.items()}
     t_s = log["t_s"]
-    n_init = max(2, round(start_s / dt_s))
     if len(t_s) <= n_init:
         raise ValueError(
-            f"{len(t_s)} samples from the first GNSS fix on, the {start_s:g} s "
-            f"start-up window alone needs {n_init}"
+            f"{len(t_s)} samples with GNSS running and the vehicle moving, the "
+            f"{n_init * dt_s:.3g} s start-up window alone needs {n_init}"
         )
     kwargs = {}
     if args.gnss_corr_std > 0:
@@ -213,7 +262,7 @@ def detect(log, args):
             kwargs["field_ut"] = args.field_ut
             if args.hard_iron_hold_s is not None:
                 # the option counts from the start of the log
-                hold_s = args.hard_iron_hold_s - k_fix * dt_s
+                hold_s = args.hard_iron_hold_s - k_start * dt_s
                 kwargs["hard_iron_hold_s"] = max(0.0, hold_s)
     if args.hard_iron_hold_s is not None and "hard_iron_hold_s" not in kwargs:
         raise ValueError(
@@ -234,8 +283,8 @@ def detect(log, args):
     )
     drifts = column_drifts(args, nu_track.shape[1])
     alarms, _ = cusum(nu_track, drifts, cusum_threshold(log, args))
-    if k_fix:
-        before = np.full((k_fix, nu_track.shape[1]), np.nan)
+    if k_start:
+        before = np.full((k_start, nu_track.shape[1]), np.nan)
         nis_vals = np.r_[before[:, 0], nis_vals]
         nu_track = np.vstack([before, nu_track])
         alarms = np.vstack([np.zeros(before.shape, dtype=bool), alarms])
@@ -268,9 +317,13 @@ def cmd_detect(args):
         f"{args.log}: {len(t_s)} samples, {t_s[-1] - t_s[0]:.1f} s, {sensors}; "
         f"threshold {cusum_threshold(log, args):.4g}"
     )
-    if np.isnan(log["east_m"][0]):
+    k_fix, k_start, _ = start_rows(log, args)
+    if k_start:
+        why = "no GNSS fix in the first row"
+        if k_start > k_fix:
+            why = f"vehicle not moving enough for a heading until {t_s[k_start]:.1f} s"
         checked = t_s[np.isfinite(nis_vals)]
-        print(f"no GNSS fix in the first row; fixes checked from {checked[0]:.1f} s")
+        print(f"{why}; fixes checked from {checked[0]:.1f} s")
     if not intervals:
         print("no alarms")
         return 0
@@ -467,7 +520,8 @@ def build_parser():
         type=positive,
         metavar="S",
         help="start-up window for the heading fit in s, from the first fix "
-        "(default 5, or 10 and at least 10 fixes with GNSS slower than 5 Hz)",
+        "with the vehicle moving (default 5, or 10 and at least 10 fixes with "
+        "GNSS slower than 5 Hz)",
     )
     d.add_argument(
         "--drift",

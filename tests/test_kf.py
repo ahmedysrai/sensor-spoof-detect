@@ -458,6 +458,12 @@ def test_start_fit_skips_missing_fixes():
         fit_start_heading(sparse, np.full(n, speed), np.zeros(n), DT_S, GNSS_STD)
 
 
+def test_start_heading_refuses_a_window_without_motion(rng):
+    fixes_m = rng.normal(0.0, GNSS_STD, size=(50, 2))
+    with pytest.raises(ValueError, match="wheel speed is zero"):
+        fit_start_heading(fixes_m, np.zeros(50), np.zeros(50), DT_S, GNSS_STD)
+
+
 def test_one_hz_fixes_give_three_dof_on_fix_steps_and_one_between(rng):
     _, z, speed, rate = gnss_odo_gyro(rng, 5000)
     # five fixes in the usual 5 s start window leave the heading sd near

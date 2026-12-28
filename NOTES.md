@@ -1654,3 +1654,40 @@ first fix. The simulator never stops, so no test had met it; with 30 s of
 zero wheel speed put in front of a log the only message was "Singular
 matrix". It now says that the wheel speed is zero. Skipping ahead to the
 first movement would be the better answer.
+
+## 2026-12-28
+
+`detect` now waits for a parked vehicle to pull away. Forty simulated logs
+of 200 s per row, standing still first (`simulate --parked-s`):
+
+```
+GNSS   parked   refused before   refused now
+10 Hz  3 s      40               0
+10 Hz  60 s     40               0
+1 Hz   3 s      9                0
+1 Hz   60 s     40               0
+```
+
+Two ways to find the start were close on 20 seeds: open the window where
+the wheels first turn, or slide it from the first fix until the heading sd
+is under the 0.2 rad limit. The second opens up to 2 s before the vehicle
+moves at 10 Hz (4.5 s at 1 Hz) and starts on the worst heading it is allowed
+to, so I took the first. On its own it still refused one log (seed 23, 3 s
+parked, sd 0.201): a vehicle speeding up from rest covers less ground in 5 s,
+and the median start heading sd is 0.13 rad. So when the first window is
+refused it now slides on by 1 s at a time. That also gets past a short nudge
+before the real pull-away.
+
+60 s parked, then the drives of detect_options.py (experiments/parked_start.py,
+200 clean and 100 attacked logs per row, drag from 60 s after the pull-away):
+
+```
+GNSS  | start found (s) | clean/h (alarms, h) | drag 0.05 found (delay s)
+10 Hz | 59.4 to 59.7 | 0.99 (33, 33) | 0.98 (25.3)
+ 1 Hz | 59.4 to 59.7 | 0.91 (30, 33) | 0.93 (73.9)
+```
+
+Logs that start on the move gave 1.08 and 0.98 an hour, and 0.98 (26 s) and
+0.95 (76 s), so the poorer start heading does not show 60 s later. Fixes
+that come in while the vehicle is parked are not checked. A stop in the
+middle of a drive is still not simulated.

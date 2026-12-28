@@ -61,8 +61,12 @@ The filter needs a heading to start from. A straight-line fit to the first
 2 s of fixes failed on one seed in 200, and a longer one would be biased by
 the turns inside it. `fit_start_heading` therefore dead-reckons the
 5 s after the first fix (10 s or more when GNSS is slower than 5 Hz) from
-wheel speed and gyro and solves for the final position and heading. With $c = \cos\psi$ and
-$s = \sin\psi$ every fix is linear in $(e, n, c, s)$, so it is one
+wheel speed and gyro and solves for the final position and heading. If the
+vehicle is parked at that fix the window opens where it moves off, which is
+the first 1 s over which the wheel speed averages more than 5 sd of its
+noise. If that window covers too little ground (heading sd over 0.2 rad) it
+moves on, 1 s at a time, to the first place that gives a heading. With
+$c = \cos\psi$ and $s = \sin\psi$ every fix is linear in $(e, n, c, s)$, so it is one
 least-squares solve and the turns cost nothing.
 
 A sensor error that the filter does not know about leans the innovations
@@ -137,7 +141,8 @@ than a real vehicle would be.
   sensor, apart from the deliberate mismatches below.
 - The trajectory is a smooth random walk in velocity at about 2 m/s. It
   never stops, never reverses and mostly heads east-north-east. It is
-  planar and level, and the vehicle never slips sideways.
+  planar and level, and the vehicle never slips sideways. With
+  `--parked-s` it stands still first and pulls away at 0.5 m/s^2 (assumed).
 - Wheel speed has white noise of 0.05 m/s (assumed) and no slip or
   wheel-radius scale error, except under "Wheel radius and slip".
 - Gyro noise is the Bosch BMI088 noise density, 0.014 deg/s/sqrt(Hz)
@@ -448,3 +453,4 @@ entry with the full table.
 | `lidar_scan_fit.py` | 7 min | 2026-12-21 |
 | `lidar_alarms.py` | 8 min | 2026-12-22 |
 | `detect_options.py` | 24 min | 2026-12-24 |
+| `parked_start.py` | 3 min | 2026-12-28 |

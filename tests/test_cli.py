@@ -1,3 +1,5 @@
+import re
+
 import numpy as np
 import pytest
 
@@ -7,8 +9,10 @@ from spoofdet.cli import (
     column_drifts,
     cusum_threshold,
     detect,
+    first_movement,
     main,
     read_log,
+    start_rows,
 )
 
 HEADER = "t_s,east_m,north_m,speed_mps,yaw_rate_radps"
@@ -234,18 +238,56 @@ def test_detect_refuses_log_whose_only_fix_is_the_last_row(tmp_path, capsys):
     main(["simulate", str(p), "--duration-s", "30"])
     blank_first_fixes(p, 29.85)
     assert main(["detect", str(p)]) == 2
-    assert "1 samples from the first GNSS fix on" in capsys.readouterr().err
+    assert "1 samples with GNSS running" in capsys.readouterr().err
 
 
-def test_detect_says_when_the_vehicle_is_parked_at_the_start(tmp_path, capsys):
-    p = tmp_path / "log.csv"
-    main(["simulate", str(p), "--duration-s", "30"])
-    head, *rows = [r.split(",") for r in p.read_text().splitlines()]
-    for r in rows[:100]:
-        r[3] = "0"
-    write(p, ",".join(head), rows)
-    assert main(["detect", str(p)]) == 2
-    assert "wheel speed is zero" in capsys.readouterr().err
+def test_detect_waits_for_a_parked_vehicle_to_move(tmp_path, capsys):
+    p = str(tmp_path / "log.csv")
+    drag = ["--attack", "drag-across", "--size", "0.2", "--attack-start-s", "100"]
+    common = ["--duration-s", "200", "--parked-s", "40", "--seed", "1"]
+    main(["simulate", p, *common])
+    assert main(["detect", p]) == 0
+    line = capsys.readouterr().out.splitlines()[1]
+    # up to 1 s early: the first 1 s of wheel speed that averages above noise
+    parked_s, checked_s = (float(w) for w in re.findall(r"[\d.]+(?= s)", line))
+    assert 39.0 < parked_s <= 40.0
+    assert checked_s == pytest.approx(parked_s + 5.0, abs=0.11)
+    main(["simulate", p, *common, *drag])
+    assert main(["detect", p]) == 1
+
+
+def test_start_window_skips_a_nudge_before_the_real_pull_away(tmp_path):
+    p = str(tmp_path / "log.csv")
+    main(["simulate", p, "--duration-s", "120", "--parked-s", "40", "--seed", "1"])
+    log = read_log(p)
+    args = build_parser().parse_args(["detect", p])
+    _, k_plain, _ = start_rows(log, args)
+    # 0.5 m/s for 2 s from 10 s on: movement, but 1 m of it
+    log["speed_mps"][100:120] += 0.5
+    assert first_movement(log["speed_mps"], 0.1, 0.05) < 100
+    _, k_nudged, _ = start_rows(log, args)
+    assert abs(k_nudged - k_plain) <= 20
+    assert np.isfinite(detect(log, args)[0][k_nudged + 50 :]).all()
+
+
+def test_detect_says_when_the_vehicle_never_moves(tmp_path, capsys):
+    p = str(tmp_path / "log.csv")
+    main(["simulate", p, "--duration-s", "60", "--parked-s", "60"])
+    assert main(["detect", p]) == 2
+    assert "never shows the vehicle moving" in capsys.readouterr().err
+
+
+def test_wheel_noise_of_a_parked_vehicle_is_not_movement():
+    rng = np.random.default_rng(0)
+    # 10 h at 10 Hz; the mean over 1 s has sd 0.05 / sqrt(10)
+    noise_mps = rng.normal(0.0, 0.05, size=360_000)
+    assert first_movement(noise_mps, 0.1, 0.05) is None
+    # reversing out of a bay counts as movement
+    noise_mps[1000:] -= 0.3
+    assert 990 < first_movement(noise_mps, 0.1, 0.05) <= 1000
+    # an encoder that counts no ticks reads exactly zero
+    ticks_mps = np.r_[np.zeros(500), np.full(100, 0.3)]
+    assert 490 < first_movement(ticks_mps, 0.1, 0.05) <= 500
 
 
 def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):

@@ -15,6 +15,9 @@ import numpy as np
 
 from spoofdet.nis import nis
 
+# start heading sd over which run_gnss_odo_gyro_filter refuses to start
+MAX_START_HEADING_STD_RAD = 0.2
+
 
 def cv_model(dt_s, accel_std_mps2):
     """F and Q for white acceleration held constant over each step."""
@@ -253,7 +256,7 @@ def run_gnss_odo_gyro_filter(
     speed_std_mps,
     gyro_std_radps,
     n_init=50,
-    max_heading_std_rad=0.2,
+    max_heading_std_rad=MAX_START_HEADING_STD_RAD,
     bias_std_radps=None,
     bias_rw_radps=0.0,
     mag_psi_rad=None,
