@@ -19,6 +19,7 @@ from spoofdet.sim import (
     magnetometer,
     simulate_in_room,
     simulate_trajectory,
+    start_parked,
     wheel_slip,
     wheel_speed,
 )
@@ -72,6 +73,23 @@ def test_drag_off_is_zero_before_start_and_linear_after():
 def test_trajectory_without_accel_noise_is_a_straight_line(rng):
     traj = simulate_trajectory(rng, 101, 0.1, 0.0, vel0_mps=(2.0, -1.0))
     np.testing.assert_allclose(traj.pos_m[-1], [20.0, -10.0], atol=1e-9)
+
+
+def test_parked_start_runs_into_the_trajectory_behind_it(rng):
+    traj = simulate_trajectory(rng, 200, DT_S, ACC_STD, vel0_mps=(-1.0, 1.0))
+    full = start_parked(traj, 30.0, accel_mps2=0.5)
+    n_new = len(full.t_s) - 200
+    # sqrt(2) m/s at 0.5 m/s^2 is 2.83 s: 28 rows on the way, DT_S = 0.1
+    assert n_new == 300 + 28
+    np.testing.assert_array_equal(full.pos_m[n_new:], traj.pos_m)
+    np.testing.assert_allclose(np.diff(full.t_s), DT_S)
+    np.testing.assert_allclose(full.pos_m[:300], full.pos_m[[0]].repeat(300, 0))
+    # v^2 / (2 a) = 2 m along (-1, 1), to one step
+    moved_m = full.pos_m[n_new] - full.pos_m[0]
+    np.testing.assert_allclose(moved_m, [-np.sqrt(2), np.sqrt(2)], atol=0.1)
+    # facing the way it leaves, so no yaw rate at the pull-away
+    yaw_rate = gyro_yaw_rate(rng, full, gyro_std_radps=0.0)
+    np.testing.assert_allclose(yaw_rate[: n_new + 1], 0.0, atol=1e-9)
 
 
 def test_mean_nis_of_matched_gnss_odo_filter_is_three(rng):

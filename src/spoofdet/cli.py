@@ -25,11 +25,13 @@ from spoofdet.attacks import drag_across_track, drag_along_track, drag_off, jump
 from spoofdet.cusum import cusum
 from spoofdet.kf import mag_heading, run_gnss_odo_gyro_filter
 from spoofdet.sim import (
+    Trajectory,
     gnss_correlated_error,
     gnss_fixes,
     gyro_yaw_rate,
     magnetometer,
     simulate_trajectory,
+    start_parked,
     wheel_slip,
     wheel_speed,
 )
@@ -283,7 +285,11 @@ def cmd_detect(args):
 def cmd_simulate(args):
     rng = np.random.default_rng(args.seed)
     dt_s = 0.1
-    traj = simulate_trajectory(rng, round(args.duration_s / dt_s), dt_s)
+    n = round(args.duration_s / dt_s)
+    traj = simulate_trajectory(rng, n, dt_s)
+    if args.parked_s > 0:
+        traj = start_parked(traj, args.parked_s)
+        traj = Trajectory(traj.t_s[:n], traj.pos_m[:n], traj.vel_mps[:n])
     z = gnss_fixes(rng, traj, args.gnss_std)
     every = round(1.0 / (args.gnss_hz * dt_s))
     if every < 1 or abs(every * args.gnss_hz * dt_s - 1.0) > 1e-9:
@@ -505,6 +511,13 @@ def build_parser():
         default=600.0,
         metavar="S",
         help="length in s (default 600)",
+    )
+    s.add_argument(
+        "--parked-s",
+        type=non_negative,
+        default=0.0,
+        metavar="S",
+        help="stand still this long before pulling away (default 0)",
     )
     s.add_argument("--seed", type=int, default=0)
     s.add_argument(

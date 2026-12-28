@@ -34,6 +34,29 @@ def simulate_trajectory(
     return Trajectory(t_s, pos, vel)
 
 
+def start_parked(traj, parked_s, accel_mps2=0.5):
+    """`traj` with a standstill of `parked_s` and a pull-away put in front.
+
+    The vehicle stands facing the way it will go, then speeds up at
+    `accel_mps2` (assumed) in a straight line to the first velocity of
+    `traj`, and reaches its first position as `traj` begins. The heading is
+    taken from the velocity in this module, so the parked rows keep 1 nm/s
+    along it instead of zero.
+    """
+    dt_s = traj.t_s[1] - traj.t_s[0]
+    speed0_mps = np.linalg.norm(traj.vel_mps[0])
+    ramp_mps = np.arange(1, np.ceil(speed0_mps / (accel_mps2 * dt_s))) * accel_mps2
+    speed = np.r_[np.full(round(parked_s / dt_s), 1e-9), ramp_mps * dt_s]
+    vel = speed[:, None] * traj.vel_mps[0] / speed0_mps
+    pos = traj.pos_m[0] - np.cumsum(vel[::-1], axis=0)[::-1] * dt_s
+    n = len(vel) + len(traj.t_s)
+    return Trajectory(
+        traj.t_s[0] + np.arange(n) * dt_s,
+        np.vstack([pos, traj.pos_m]),
+        np.vstack([vel, traj.vel_mps]),
+    )
+
+
 def gnss_fixes(rng, traj, gnss_std_m=1.5, corr_std_m=0.0, corr_time_s=60.0):
     """Noisy GNSS position fixes, one per trajectory sample, (n, 2) in m.
 
