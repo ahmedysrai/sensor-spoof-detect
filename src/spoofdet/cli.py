@@ -1,7 +1,7 @@
 """Command line: run the gyro filter and CUSUM on a CSV sensor log.
 
     spoofdet detect log.csv [--out steps.csv]
-    spoofdet simulate log.csv [--attack drag-across --rate 0.1]
+    spoofdet simulate log.csv [--attack drag-across --size 0.1]
 
 A log has a header row and one row per sample, without gaps:
 
