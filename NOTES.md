@@ -1771,3 +1771,14 @@ Not covered: braking harder than the sd allows (3 m/s^2 with 2.0 at 1 Hz
 GNSS gives 6 an hour), and a vehicle that turns on the spot while stopped.
 Wheels that read exactly zero at rest, as an encoder does, are fine: 2
 alarms in 3.3 h over 20 logs (scratch run).
+
+Later the same day, more edited copies of a simulated log through detect.
+Refused before and read now, with the same alarms as the plain log:
+
+- Comment lines (`# run 12`) or a blank line above the header.
+- A header behind `# `, which is how `numpy.savetxt` writes one, and quoted
+  column names.
+
+Comments and blank lines between the rows were skipped already, but an
+error after them named the wrong line: 501 for a bad cell on line 504.
+A `#` inside a text column cut the row short and got it refused.

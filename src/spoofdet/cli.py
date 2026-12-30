@@ -53,52 +53,69 @@ THRESHOLD_GNSS_HZ = [1.0, 5.0, 10.0]
 THRESHOLDS = [13.5, 17.0, 18.25]
 
 
+def split_header(lines):
+    """Column names and data lines from the (number, text) lines of a log.
+
+    Lines starting with # are comments, except that numpy.savetxt puts one in
+    front of the header too: the header is the first line that names t_s,
+    with or without it, or else the first line that is not a comment.
+    """
+
+    def names(ln):
+        return [h.strip().strip('"') for h in ln.lstrip("# ").split(",")]
+
+    def comment(ln):
+        return ln.lstrip().startswith("#")
+
+    for i, (_, ln) in enumerate(lines):
+        if not comment(ln) or REQUIRED[0] in names(ln):
+            return names(ln), [row for row in lines[i + 1 :] if not comment(row[1])]
+    return [], []
+
+
 def read_log(path):
     """The columns detect uses from a CSV log, as a dict of float arrays.
 
-    Raises ValueError for a missing column, no rows, a non-numeric cell, an empty
-    cell in a column that needs a value on every row (time, speed, yaw
-    rate), a fix or magnetometer reading with only one of its two cells
-    filled, no GNSS fixes at all, or sample times that are not evenly
-    spaced (within 1 % of the median step). Empty GNSS and magnetometer
-    cells stay NaN.
+    Raises ValueError for a missing column, no rows, a row with more or
+    fewer cells than the header, a non-numeric cell, an empty cell in a
+    column that needs a value on every row (time, speed, yaw rate), a fix
+    or magnetometer reading with only one of its two cells filled, no GNSS
+    fixes at all, or sample times that are not evenly spaced (within 1 % of
+    the median step). Empty GNSS and magnetometer cells stay NaN.
     """
     # utf-8-sig: spreadsheets put a byte order mark before the first name
     with open(path, encoding="utf-8-sig") as f:
-        header = [h.strip() for h in f.readline().split(",")]
-        has_rows = any(line.strip() for line in f)
+        lines = [(no, ln) for no, ln in enumerate(f, 1) if ln.strip()]
+    header, lines = split_header(lines)
     missing = [c for c in REQUIRED if c not in header]
     if missing:
         raise ValueError(f"{path}: missing column(s) {', '.join(missing)}")
     has_mag = [c in header for c in MAG]
     if any(has_mag) and not all(has_mag):
         raise ValueError(f"{path}: need both {MAG[0]} and {MAG[1]}, or neither")
-    if not has_rows:
+    if not lines:
         raise ValueError(f"{path}: no rows after the header")
     names = [c for c in REQUIRED + MAG if c in header]
     use = [header.index(c) for c in names]
-    # genfromtxt reads empty and non-numeric cells as NaN; this tells them
+    for no, ln in lines:
+        n_cells = ln.count(",") + 1
+        if n_cells != len(header):
+            raise ValueError(
+                f"{path}: {n_cells} values on line {no}, header has {len(header)}"
+            )
+    line_no, rows = zip(*lines)
+    # genfromtxt reads empty and non-numeric cells as NaN; the text tells them
     # apart, since only empty ones are allowed, and only in some columns
-    try:
-        data = np.genfromtxt(path, delimiter=",", skip_header=1, ndmin=2)
-        text = np.genfromtxt(
-            path, delimiter=",", skip_header=1, ndmin=2, dtype=str, autostrip=True
-        )
-    except ValueError as e:
-        # genfromtxt lists every bad row; the first one is enough
-        lines = [ln.strip() for ln in str(e).splitlines()]
-        raise ValueError(f"{path}: {lines[1] if len(lines) > 1 else lines[0]}")
-    if data.shape[1] != len(header):
-        raise ValueError(
-            f"{path}: {data.shape[1]} values per row, header has {len(header)}"
-        )
+    data = np.genfromtxt(rows, delimiter=",", comments=None, ndmin=2)
+    text = np.genfromtxt(
+        rows, delimiter=",", comments=None, ndmin=2, dtype=str, autostrip=True
+    )
     data, text = data[:, use], text[:, use]
     sparse = [c in ("east_m", "north_m", *MAG) for c in names]
     empty = (text == "") & sparse
     bad = np.flatnonzero((~np.isfinite(data) & ~empty).any(axis=1))
     if len(bad):
-        # +2: one for the header, one for counting rows from 1
-        raise ValueError(f"{path}: empty or non-finite value on line {bad[0] + 2}")
+        raise ValueError(f"{path}: empty or non-finite value on line {line_no[bad[0]]}")
     log = {name: data[:, i] for i, name in enumerate(names)}
     for pair in (["east_m", "north_m"], MAG):
         if pair[0] not in log:
@@ -106,7 +123,7 @@ def read_log(path):
         half = np.flatnonzero(np.isnan(log[pair[0]]) != np.isnan(log[pair[1]]))
         if len(half):
             raise ValueError(
-                f"{path}: line {half[0] + 2} has only one of {pair[0]}, {pair[1]}"
+                f"{path}: line {line_no[half[0]]} has only one of {pair[0]}, {pair[1]}"
             )
     if np.isnan(log["east_m"]).all():
         raise ValueError(f"{path}: no GNSS fixes")

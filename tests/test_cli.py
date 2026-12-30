@@ -158,6 +158,39 @@ def test_read_log_accepts_byte_order_mark(tmp_path):
     np.testing.assert_array_equal(read_log(p)["t_s"], [0.0, 0.1])
 
 
+def test_read_log_skips_comments_and_blank_lines(tmp_path):
+    p = tmp_path / "a.csv"
+    p.write_text(f"# run 12\n\n{HEADER}\n0,1,2,1,0\n# pull starts\n0.1,3,4,1,0\n")
+    np.testing.assert_array_equal(read_log(p)["east_m"], [1.0, 3.0])
+
+
+@pytest.mark.parametrize("header", ["# " + HEADER, HEADER.replace("t_s", '"t_s"')])
+def test_read_log_takes_header_as_numpy_or_a_spreadsheet_writes_it(tmp_path, header):
+    p = write(tmp_path / "a.csv", header, [[0, 1, 2, 1, 0], [0.1, 3, 4, 1, 0]])
+    np.testing.assert_array_equal(read_log(p)["t_s"], [0.0, 0.1])
+
+
+@pytest.mark.parametrize(
+    "row, message",
+    [
+        ("0.2,x,0,1,0", "non-finite value on line 6"),
+        ("0.2,,0,1,0", "line 6 has only one of east_m, north_m"),
+        ("0.2,0,0,1", "4 values on line 6, header has 5"),
+    ],
+)
+def test_bad_row_is_named_by_its_line_in_the_file(tmp_path, row, message):
+    p = tmp_path / "a.csv"
+    p.write_text(f"# run 12\n{HEADER}\n0,0,0,1,0\n\n0.1,0,0,1,0\n{row}\n")
+    with pytest.raises(ValueError, match=message):
+        read_log(p)
+
+
+def test_read_log_keeps_a_hash_inside_a_text_column(tmp_path):
+    rows = [["bay #2", 0.1 * k, 0, 0, 1, 0] for k in range(3)]
+    p = write(tmp_path / "a.csv", "place," + HEADER, rows)
+    assert len(read_log(p)["t_s"]) == 3
+
+
 def test_read_log_rejects_log_without_fixes(tmp_path):
     p = tmp_path / "a.csv"
     p.write_text(HEADER + "\n0,,,1,0\n0.1,,,1,0\n")

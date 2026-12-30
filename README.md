@@ -42,13 +42,13 @@ The log is a CSV with a header and one row per sample at a fixed rate:
 | `yaw_rate_radps` | gyro, counterclockwise positive, needed on every row |
 | `mag_fwd_ut`, `mag_left_ut` | horizontal magnetometer in the body frame, optional |
 
-Other columns are ignored. Leave the GNSS and magnetometer cells empty on rows
-without a new reading, so a 1 Hz receiver goes in without resampling. The log
-may start before the receiver has a fix or with the vehicle parked: the filter
-gets its heading from the first 5 to 10 s of driving with fixes, and checks
-nothing before that. `--out` writes the NIS, the innovations and the alarm
-flag per step. The exit status is 0 with no alarms, 1 with alarms and 2 for a
-log it cannot use.
+Other columns, blank lines and lines starting with `#` are ignored. Leave the
+GNSS and magnetometer cells empty on rows without a new reading, so a 1 Hz
+receiver goes in without resampling. The log may start before the receiver has a
+fix or with the vehicle parked: the filter gets its heading from the first 5 to
+10 s of driving with fixes, and checks nothing before that. `--out` writes the
+NIS, the innovations and the alarm flag per step. The exit status is 0 with no
+alarms, 1 with alarms and 2 for a log it cannot use.
 
 The noise defaults are the Bosch BMI088 gyro and BMM150 magnetometer
 datasheet figures, plus assumed values for GNSS (1.5 m per axis) and wheel
