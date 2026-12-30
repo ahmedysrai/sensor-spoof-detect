@@ -77,7 +77,7 @@ def innovations(case, attack, size, seed):
         main(["simulate", log_path, *args, *GNSS])
         log = read_log(log_path)
     det = ["detect", "x", *GNSS, "--hard-iron-std-ut", str(prior)]
-    det += ["--wheel-scale-std", "0"]
+    det += ["--wheel-scale-std", "0", "--accel-std", "0.2"]
     _, nu_track, _ = detect(log, build_parser().parse_args(det))
     return log["t_s"], nu_track
 

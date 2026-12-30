@@ -24,6 +24,7 @@ from spoofdet.cli import INNOVATION_NAMES, build_parser, detect, main, read_log
 
 SEEDS = range(100)
 DETECT = ["--drift", "0.5", "--threshold", "10.5", "--wheel-scale-std", "0"]
+DETECT += ["--accel-std", "0.2"]
 CASES = [
     ("none", []),
     ("radius +1 %", ["--wheel-scale-error", "0.01"]),

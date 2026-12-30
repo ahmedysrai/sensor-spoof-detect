@@ -77,6 +77,7 @@ def innovations(hold, attack, size, seed, step_ut=0.0):
         log = read_log(log_path)
     log["mag_fwd_ut"][log["t_s"] >= STEP_S] += step_ut
     det = ["detect", "x", *GNSS, "--wheel-scale-std", "0"]
+    det += ["--accel-std", "0.2"]
     if hold is not None:
         det += ["--hard-iron-hold-s", str(hold)]
     _, nu_track, _ = detect(log, build_parser().parse_args(det))

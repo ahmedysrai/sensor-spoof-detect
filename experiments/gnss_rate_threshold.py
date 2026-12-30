@@ -30,7 +30,8 @@ from spoofdet.cusum import cusum
 
 RATES_HZ = [10, 5, 1]
 DEFAULT_THRESHOLD = 10.5
-DETECT = ["--wheel-scale-std", "0"]  # drift and threshold are set below
+# drift and threshold are set below
+DETECT = ["--wheel-scale-std", "0", "--accel-std", "0.2"]
 GRID = np.arange(8.0, 12.01, 0.25)
 CALIB_SEEDS = range(2000, 2500)
 CLEAN_TEST_SEEDS = [*range(100), *range(3000, 3400)]

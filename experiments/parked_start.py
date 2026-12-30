@@ -37,7 +37,7 @@ def run(job):
         sim = ["--seed", str(seed), "--gnss-hz", str(gnss_hz), *length, *extra]
         main(["simulate", path, "--parked-s", str(PARKED_S), *sim])
         log = read_log(path)
-    args = build_parser().parse_args(["detect", "x"])
+    args = build_parser().parse_args(["detect", "x", "--accel-std", "0.2"])
     nis_vals, _, alarms = detect(log, args)
     t_s = log["t_s"]
     checked_s = t_s[np.isfinite(nis_vals)][0]

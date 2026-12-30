@@ -66,7 +66,10 @@ def innovations(det_extra, seed, attack="none", size=0.0, radius=0.0):
         args += ["--attack-start-s", str(ONSET_S), "--wheel-scale-error", str(radius)]
         main(["simulate", log_path, *args])
         log = read_log(log_path)
-    _, nu_track, _ = detect(log, build_parser().parse_args(["detect", "x", *det_extra]))
+    _, nu_track, _ = detect(
+        log,
+        build_parser().parse_args(["detect", "x", "--accel-std", "0.2", *det_extra]),
+    )
     return log["t_s"], nu_track
 
 

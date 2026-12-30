@@ -26,6 +26,7 @@ from spoofdet.cli import build_parser, detect, main, read_log
 
 SEEDS = range(100)
 DETECT = ["--drift", "0.5", "--threshold", "10.5", "--wheel-scale-std", "0"]
+DETECT += ["--accel-std", "0.2"]
 RATES_HZ = [10, 5, 1]
 ONSET_S = 60.0
 ATTACKS = [
