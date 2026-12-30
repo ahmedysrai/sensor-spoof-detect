@@ -140,9 +140,10 @@ than a real vehicle would be.
 - The filter is told the exact noise model the generator used, for every
   sensor, apart from the deliberate mismatches below.
 - The trajectory is a smooth random walk in velocity at about 2 m/s. It
-  never stops, never reverses and mostly heads east-north-east. It is
-  planar and level, and the vehicle never slips sideways. With
-  `--parked-s` it stands still first and pulls away at 0.5 m/s^2 (assumed).
+  never reverses and mostly heads east-north-east. It is planar and level,
+  and the vehicle never slips sideways. With `--parked-s` it stands still
+  first and pulls away at 0.5 m/s^2 (assumed), and with `--stops-per-min`
+  it stops at random times on the way, 10 s each (assumed).
 - Wheel speed has white noise of 0.05 m/s (assumed) and no slip or
   wheel-radius scale error, except under "Wheel radius and slip".
 - Gyro noise is the Bosch BMI088 noise density, 0.014 deg/s/sqrt(Hz)

@@ -31,6 +31,7 @@ from spoofdet.kf import (
 )
 from spoofdet.sim import (
     Trajectory,
+    add_stops,
     gnss_correlated_error,
     gnss_fixes,
     gyro_yaw_rate,
@@ -340,6 +341,8 @@ def cmd_simulate(args):
     dt_s = 0.1
     n = round(args.duration_s / dt_s)
     traj = simulate_trajectory(rng, n, dt_s)
+    if args.stops_per_min > 0:
+        traj = add_stops(rng, traj, args.stops_per_min, args.stop_s, args.stop_accel)
     if args.parked_s > 0:
         traj = start_parked(traj, args.parked_s)
         traj = Trajectory(traj.t_s[:n], traj.pos_m[:n], traj.vel_mps[:n])
@@ -572,6 +575,27 @@ def build_parser():
         default=0.0,
         metavar="S",
         help="stand still this long before pulling away (default 0)",
+    )
+    s.add_argument(
+        "--stops-per-min",
+        type=non_negative,
+        default=0.0,
+        metavar="N",
+        help="stops per minute of driving on average, at random times (default 0)",
+    )
+    s.add_argument(
+        "--stop-s",
+        type=non_negative,
+        default=10.0,
+        metavar="S",
+        help="time standing still at each stop in s (default 10)",
+    )
+    s.add_argument(
+        "--stop-accel",
+        type=positive,
+        default=0.5,
+        metavar="MPS2",
+        help="braking and pull-away acceleration at a stop in m/s^2 (default 0.5)",
     )
     s.add_argument("--seed", type=int, default=0)
     s.add_argument(

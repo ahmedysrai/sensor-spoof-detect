@@ -270,6 +270,19 @@ def test_start_window_skips_a_nudge_before_the_real_pull_away(tmp_path):
     assert np.isfinite(detect(log, args)[0][k_nudged + 50 :]).all()
 
 
+def test_simulate_writes_stops(tmp_path):
+    p = str(tmp_path / "log.csv")
+    sim = ["simulate", p, "--duration-s", "300", "--seed", "1"]
+    main([*sim, "--stops-per-min", "2", "--stop-s", "20"])
+    speed_mps = read_log(p)["speed_mps"]
+    # the mean over 1 s has sd 0.016 m/s, and this seed drives at over 1 m/s
+    mean_mps = np.convolve(speed_mps, np.ones(10) / 10, "valid")
+    assert len(speed_mps) == 3000
+    assert (np.abs(mean_mps) < 0.08).sum() > 2 * 150
+    main(sim)
+    assert (read_log(p)["speed_mps"] > 0.5).all()
+
+
 def test_detect_says_when_the_vehicle_never_moves(tmp_path, capsys):
     p = str(tmp_path / "log.csv")
     main(["simulate", p, "--duration-s", "60", "--parked-s", "60"])

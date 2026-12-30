@@ -120,8 +120,8 @@ scans.
   map lacks looks the same as a fake object.
 - Fixes that come in while the vehicle is still parked at the start are not
   checked, so a pull that is over by the pull-away goes unseen.
-- The simulated vehicle is planar, never slides sideways and never stops once
-  it is moving.
+- The simulated vehicle is planar and never slides sideways. The results above
+  are for drives without a stop.
 
 HOW_IT_WORKS.md has the filters, the detectors, what the simulation assumes
 and the script behind every number, with run times.

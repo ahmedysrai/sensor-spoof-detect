@@ -57,6 +57,46 @@ def start_parked(traj, parked_s, accel_mps2=0.5):
     )
 
 
+def add_stops(rng, traj, per_min, stop_s=10.0, accel_mps2=0.5):
+    """`traj` driven with stops: the same path, covered more slowly.
+
+    The drive between two stops lasts a random time (exponential, mean
+    60 / `per_min` s). The vehicle then brakes to rest, stands for `stop_s`
+    and pulls away to the speed `traj` has there. Speed changes at
+    `accel_mps2`, exactly so where the speed in `traj` is constant. The
+    rate, length and acceleration are assumptions. The result has as many
+    samples as `traj` and ends earlier on its path. Standing rows keep
+    1 nm/s along the heading, as in start_parked.
+    """
+    dt_s = traj.t_s[1] - traj.t_s[0]
+    n = len(traj.t_s)
+    speed_mps = np.linalg.norm(traj.vel_mps, axis=1)
+    frac = np.ones(n)  # speed as a fraction of the one in `traj`
+    row = np.zeros(n)  # where on the path, in rows of `traj`
+    brake_in_s = rng.exponential(60.0 / per_min)
+    stand_s = 0.0
+    for k in range(1, n):
+        df = accel_mps2 * dt_s / max(speed_mps[int(row[k - 1])], 1e-9)
+        if brake_in_s > 0:
+            frac[k] = min(1.0, frac[k - 1] + df)
+            if frac[k] == 1.0:
+                brake_in_s -= dt_s
+                stand_s = stop_s
+        else:
+            frac[k] = max(0.0, frac[k - 1] - df)
+            if frac[k] == 0.0:
+                stand_s -= dt_s
+                if stand_s <= 0:
+                    brake_in_s = rng.exponential(60.0 / per_min)
+        row[k] = row[k - 1] + 0.5 * (frac[k - 1] + frac[k])
+    rows = np.arange(n)
+    pos = np.column_stack([np.interp(row, rows, p) for p in traj.pos_m.T])
+    vel = np.column_stack([np.interp(row, rows, v) for v in traj.vel_mps.T])
+    speed = np.linalg.norm(vel, axis=1)
+    vel *= np.maximum(frac, 1e-9 / speed)[:, None]
+    return Trajectory(traj.t_s, pos, vel)
+
+
 def gnss_fixes(rng, traj, gnss_std_m=1.5, corr_std_m=0.0, corr_time_s=60.0):
     """Noisy GNSS position fixes, one per trajectory sample, (n, 2) in m.
 

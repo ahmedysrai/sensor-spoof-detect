@@ -13,6 +13,7 @@ from spoofdet.kf import (
 from spoofdet.nis import nis_threshold
 from spoofdet.sim import (
     Trajectory,
+    add_stops,
     gnss_correlated_error,
     gnss_fixes,
     gyro_yaw_rate,
@@ -90,6 +91,42 @@ def test_parked_start_runs_into_the_trajectory_behind_it(rng):
     # facing the way it leaves, so no yaw rate at the pull-away
     yaw_rate = gyro_yaw_rate(rng, full, gyro_std_radps=0.0)
     np.testing.assert_allclose(yaw_rate[: n_new + 1], 0.0, atol=1e-9)
+
+
+def test_stops_brake_stand_and_pull_away_at_the_given_rates(rng):
+    traj = simulate_trajectory(rng, 6000, DT_S, 0.0, vel0_mps=(1.2, 1.6))
+    full = add_stops(rng, traj, per_min=1.0, stop_s=10.0, accel_mps2=0.5)
+    speed = np.linalg.norm(full.vel_mps, axis=1)
+    np.testing.assert_allclose(np.abs(np.diff(speed)).max(), 0.5 * DT_S)
+    standing = speed < 1e-6
+    first = np.flatnonzero(np.diff(standing.astype(int)) == 1) + 1
+    last = np.flatnonzero(np.diff(standing.astype(int)) == -1)
+    n_done = len(last)
+    # about 600 / (60 + 10 + 2 * 4) = 7.7 stops
+    assert 3 <= n_done <= 14
+    np.testing.assert_allclose(last - first[:n_done] + 1, 100, atol=1)
+    # v^2 / (2 a) = 4 m to brake from 2 m/s, which takes 4 s
+    braked_m = np.linalg.norm(full.pos_m[first] - full.pos_m[first - 40], axis=1)
+    np.testing.assert_allclose(braked_m, 4.0, atol=0.1)
+
+
+def test_stops_keep_the_path_and_the_heading(rng):
+    traj = simulate_trajectory(rng, 3000, DT_S, ACC_STD)
+    full = add_stops(rng, traj, per_min=2.0)
+    np.testing.assert_array_equal(full.t_s, traj.t_s)
+    # every position lies on the old path: within half a step of an old row
+    gap_m = [np.linalg.norm(traj.pos_m - p, axis=1).min() for p in full.pos_m]
+    step_m = np.linalg.norm(np.diff(traj.pos_m, axis=0), axis=1).max()
+    assert max(gap_m) < 0.51 * step_m
+    # position is the integral of velocity
+    dr_m = np.cumsum(0.5 * (full.vel_mps[1:] + full.vel_mps[:-1]) * DT_S, axis=0)
+    np.testing.assert_allclose(full.pos_m[1:] - full.pos_m[0], dr_m, atol=0.05)
+    # standing still does not turn the vehicle
+    standing = np.linalg.norm(full.vel_mps, axis=1) < 1e-6
+    yaw_rate = gyro_yaw_rate(rng, full, gyro_std_radps=0.0)
+    both = standing[1:] & standing[:-1]
+    assert both.sum() > 100
+    np.testing.assert_allclose(yaw_rate[1:][both], 0.0, atol=1e-6)
 
 
 def test_mean_nis_of_matched_gnss_odo_filter_is_three(rng):
