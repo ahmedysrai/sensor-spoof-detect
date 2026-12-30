@@ -3,7 +3,7 @@
     spoofdet detect log.csv [--out steps.csv]
     spoofdet simulate log.csv [--attack drag-across --rate 0.1]
 
-A log has a header row and one row per sample at a fixed rate:
+A log has a header row and one row per sample, without gaps:
 
     t_s, east_m, north_m, speed_mps, yaw_rate_radps[, mag_fwd_ut, mag_left_ut]
 
@@ -35,6 +35,7 @@ from spoofdet.sim import (
     gnss_correlated_error,
     gnss_fixes,
     gyro_yaw_rate,
+    jitter_times,
     magnetometer,
     simulate_trajectory,
     start_parked,
@@ -51,6 +52,9 @@ INNOVATION_NAMES = ["along", "across", "speed", "heading"]
 DRIFTS = [0.25, 0.25, 0.5, 1.0]
 THRESHOLD_GNSS_HZ = [1.0, 5.0, 10.0]
 THRESHOLDS = [13.5, 17.0, 18.25]
+# largest departure of one step from the median step, as a fraction: lets
+# jittery stamps through (uneven_steps.py) and stops at a dropped row
+MAX_STEP_ERROR = 0.5
 
 
 def split_header(lines):
@@ -80,8 +84,8 @@ def read_log(path):
     fewer cells than the header, a non-numeric cell, an empty cell in a
     column that needs a value on every row (time, speed, yaw rate), a fix
     or magnetometer reading with only one of its two cells filled, no GNSS
-    fixes at all, or sample times that are not evenly spaced (within 1 % of
-    the median step). Empty GNSS and magnetometer cells stay NaN.
+    fixes at all, or sample times that are not evenly spaced (within 50 %
+    of the median step). Empty GNSS and magnetometer cells stay NaN.
     """
     # utf-8-sig: spreadsheets put a byte order mark before the first name
     with open(path, encoding="utf-8-sig") as f:
@@ -127,18 +131,36 @@ def read_log(path):
             )
     if np.isnan(log["east_m"]).all():
         raise ValueError(f"{path}: no GNSS fixes")
-    steps = np.diff(log["t_s"])
-    if len(steps) == 0:
+    if len(log["t_s"]) < 2:
         raise ValueError(f"{path}: need more than one sample")
+    steps = np.diff(log["t_s"])
+    # median here: a gap would stretch the mean that sample_step_s takes
     dt_s = float(np.median(steps))
     worst = np.argmax(np.abs(steps - dt_s))
-    if dt_s <= 0 or abs(steps[worst] - dt_s) > 0.01 * dt_s:
+    if dt_s <= 0 or abs(steps[worst] - dt_s) > MAX_STEP_ERROR * dt_s:
         raise ValueError(
             f"{path}: sample step {steps[worst]:.4g} s at t = "
-            f"{log['t_s'][worst]:.4g} s, median step {dt_s:.4g} s; the filter "
-            "needs a fixed rate"
+            f"{log['t_s'][worst]:.4g} s, median step {dt_s:.4g} s; "
+            "a row is missing or its time is wrong"
         )
     return log
+
+
+def sample_step_s(log):
+    """Mean time between rows. The median would be off when stamps are
+    rounded: 64 Hz in whole ms has steps of 15 and 16 ms and a median of 16,
+    which is 2.4 % long."""
+    t_s = log["t_s"]
+    return float((t_s[-1] - t_s[0]) / (len(t_s) - 1))
+
+
+def step_lengths(log, args):
+    """Time from the row before to each row in s, 0 for the first: from the
+    stamps, or the mean step on every row with `--fixed-step`."""
+    t_s = log["t_s"]
+    if args.fixed_step:
+        return np.r_[0.0, np.full(len(t_s) - 1, sample_step_s(log))]
+    return np.diff(t_s, prepend=t_s[0])
 
 
 def alarm_intervals(t_s, alarms, merge_gap_s):
@@ -161,7 +183,7 @@ def fix_interval_s(log):
     """Median time between GNSS fixes in the log."""
     t_fix = log["t_s"][np.isfinite(log["east_m"])]
     if len(t_fix) < 2:
-        return float(np.median(np.diff(log["t_s"])))
+        return sample_step_s(log)
     return float(np.median(np.diff(t_fix)))
 
 
@@ -194,7 +216,7 @@ def start_rows(log, args):
     distance in the window for a heading; it then opens later, 1 s at a
     time, at the first place that is good enough.
     """
-    dt_s = float(np.median(np.diff(log["t_s"])))
+    dt_s = sample_step_s(log)
     start_s = args.start_s if args.start_s is not None else start_window_s(log)
     n_init = max(2, round(start_s / dt_s))
     k_fix = int(np.argmax(np.isfinite(log["east_m"])))
@@ -206,13 +228,14 @@ def start_rows(log, args):
         )
     fixes_m = np.column_stack([log["east_m"], log["north_m"]])
     fit_std_m = np.hypot(args.gnss_std, args.gnss_corr_std)
+    steps_s = step_lengths(log, args)
     step = max(1, round(1.0 / dt_s))
     for k in range(k_fix + k_move, len(fixes_m) - n_init, step):
         rows = slice(k, k + n_init)
         speed, yaw_rate = log["speed_mps"][rows], log["yaw_rate_radps"][rows]
         try:
             _, _, psi_var, _ = fit_start_heading(
-                fixes_m[rows], speed, yaw_rate, dt_s, fit_std_m
+                fixes_m[rows], speed, yaw_rate, steps_s[rows], fit_std_m
             )
         except ValueError:  # under two fixes, or stopped again
             continue
@@ -253,7 +276,7 @@ def detect(log, args):
     NIS and innovations, with no alarms: fixes that come in while the vehicle
     is parked are not checked.
     """
-    dt_s = float(np.median(np.diff(log["t_s"])))
+    dt_s = sample_step_s(log)
     _, k_start, n_init = start_rows(log, args)
     log = {name: col[k_start:] for name, col in log.items()}
     t_s = log["t_s"]
@@ -291,7 +314,7 @@ def detect(log, args):
         np.column_stack([log["east_m"], log["north_m"]]),
         log["speed_mps"],
         log["yaw_rate_radps"],
-        dt_s,
+        step_lengths(log, args),
         args.accel_std,
         args.gnss_std,
         args.speed_std,
@@ -357,12 +380,21 @@ def cmd_simulate(args):
     rng = np.random.default_rng(args.seed)
     dt_s = 0.1
     n = round(args.duration_s / dt_s)
+    if args.jitter_s >= dt_s / 2:
+        print(
+            f"spoofdet: --jitter-s {args.jitter_s:g} can put samples out of order, "
+            f"keep it below {dt_s / 2:g}",
+            file=sys.stderr,
+        )
+        return 2
     traj = simulate_trajectory(rng, n, dt_s)
     if args.stops_per_min > 0:
         traj = add_stops(rng, traj, args.stops_per_min, args.stop_s, args.stop_accel)
     if args.parked_s > 0:
         traj = start_parked(traj, args.parked_s)
         traj = Trajectory(traj.t_s[:n], traj.pos_m[:n], traj.vel_mps[:n])
+    if args.jitter_s > 0:
+        traj = jitter_times(rng, traj, args.jitter_s)
     z = gnss_fixes(rng, traj, args.gnss_std)
     every = round(1.0 / (args.gnss_hz * dt_s))
     if every < 1 or abs(every * args.gnss_hz * dt_s - 1.0) > 1e-9:
@@ -431,8 +463,8 @@ def build_parser():
         "detect",
         help="flag spoofed intervals in a CSV log",
         description="Columns: t_s, east_m, north_m, speed_mps, yaw_rate_radps, "
-        "and optionally mag_fwd_ut, mag_left_ut. One row per sample at a fixed "
-        "rate; GNSS and magnetometer cells may be empty on rows without a new "
+        "and optionally mag_fwd_ut, mag_left_ut. One row per sample, without "
+        "gaps; GNSS and magnetometer cells may be empty on rows without a new "
         "reading. Exit status 0 with no alarms, 1 with alarms, 2 on a bad log.",
     )
     d.add_argument("log", help="CSV log with a header row")
@@ -537,6 +569,12 @@ def build_parser():
         "before then needs turns to teach it (default: learn all the way)",
     )
     d.add_argument(
+        "--fixed-step",
+        action="store_true",
+        help="ignore the unevenness of the time stamps, for sensors sampled on "
+        "a steady clock and stamped late or roughly by the logger",
+    )
+    d.add_argument(
         "--start-s",
         type=positive,
         metavar="S",
@@ -593,6 +631,13 @@ def build_parser():
         default=0.0,
         metavar="S",
         help="stand still this long before pulling away (default 0)",
+    )
+    s.add_argument(
+        "--jitter-s",
+        type=non_negative,
+        default=0.0,
+        metavar="S",
+        help="take each sample up to this much early or late, under 0.05 (default 0)",
     )
     s.add_argument(
         "--stops-per-min",

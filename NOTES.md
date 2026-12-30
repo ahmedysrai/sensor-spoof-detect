@@ -1782,3 +1782,35 @@ Refused before and read now, with the same alarms as the plain log:
 Comments and blank lines between the rows were skipped already, but an
 error after them named the wrong line: 501 for a bad cell on line 504.
 A `#` inside a text column cut the row short and got it refused.
+
+The same edited copies had one with 2 ms of noise on `t_s`, and detect
+refused it: steps had to be within 1 % of the median. No logger is that
+even. The limit is now 50 %, which still stops at a dropped row.
+
+First try was to let such logs through and keep one step length for all
+rows. That gave 3.6 alarms an hour with samples taken up to 5 ms early or
+late, and 41 at 20 ms. The gyro rate times the wrong step length is far more
+than the gyro noise. So the filter now takes a step length per row, from the
+stamps. That is wrong the other way round, when the samples are even and only
+the stamps are off (200 clean and 100 attacked logs per row, 33 h clean,
+`python experiments/uneven_steps.py`):
+
+```
+off by | what is off | filter step | clean/h (alarms) | drag found (delay s)
+  0 ms | samples | stamps | 1.09 (36) | 0.98 (25.8)
+  5 ms | samples | stamps | 1.03 (34) | 0.97 (24.9)
+ 20 ms | samples | stamps | 1.00 (33) | 0.97 (24.9)
+  5 ms | samples | mean | 3.63 (120) | 0.97 (27.2)
+ 20 ms | samples | mean | 40.63 (1343) | 0.97 (28.1)
+  5 ms | stamps | stamps | 3.96 (131) | 0.98 (25.6)
+ 20 ms | stamps | stamps | 55.88 (1847) | 0.97 (23.8)
+```
+
+In a scratch run of 48 logs with noisy stamps, 45 of the 54 alarms an hour
+at 20 ms were on the heading column. `--fixed-step` goes back to one step
+length and makes noisy stamps harmless. I see no way to tell the two cases
+apart from the stamps alone; running a log both ways and keeping the quieter
+one is the practical check.
+
+Still refused: any log with a missing row. The gyro reading for the lost
+time is gone, so the heading needs extra process noise over the gap.

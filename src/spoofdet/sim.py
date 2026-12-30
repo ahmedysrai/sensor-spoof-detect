@@ -97,6 +97,19 @@ def add_stops(rng, traj, per_min, stop_s=10.0, accel_mps2=0.5):
     return Trajectory(traj.t_s, pos, vel)
 
 
+def jitter_times(rng, traj, jitter_s):
+    """`traj` sampled up to `jitter_s` early or late, uniformly, per sample.
+
+    The stamps are the true sample times, as opposed to even sampling with
+    noisy stamps. Position and velocity are interpolated.
+    """
+    t_s = traj.t_s + rng.uniform(-jitter_s, jitter_s, size=len(traj.t_s))
+    t_s = np.clip(t_s, traj.t_s[0], traj.t_s[-1])
+    pos = np.column_stack([np.interp(t_s, traj.t_s, p) for p in traj.pos_m.T])
+    vel = np.column_stack([np.interp(t_s, traj.t_s, v) for v in traj.vel_mps.T])
+    return Trajectory(t_s, pos, vel)
+
+
 def gnss_fixes(rng, traj, gnss_std_m=1.5, corr_std_m=0.0, corr_time_s=60.0):
     """Noisy GNSS position fixes, one per trajectory sample, (n, 2) in m.
 
@@ -171,7 +184,8 @@ def gyro_yaw_rate(rng, traj, gyro_std_radps=5.5e-4, bias_radps=0.0):
 
     The heading is the direction of the velocity (a wheeled vehicle with no
     sideslip). Sample k is the mean rate over the step from k - 1 to k, so
-    heading[k] = heading[k - 1] + rate[k] * dt; sample 0 is zero.
+    heading[k] = heading[k - 1] + rate[k] * (t[k] - t[k - 1]); sample 0 is
+    zero.
 
     The noise is white, `gyro_std_radps` per sample. The default is the
     Bosch BMI088 gyro noise density, 0.014 deg/s/sqrt(Hz) typ. (datasheet
@@ -187,8 +201,7 @@ def gyro_yaw_rate(rng, traj, gyro_std_radps=5.5e-4, bias_radps=0.0):
     modelled.
     """
     psi = np.unwrap(np.arctan2(traj.vel_mps[:, 1], traj.vel_mps[:, 0]))
-    dt_s = traj.t_s[1] - traj.t_s[0]
-    rate = np.r_[0.0, np.diff(psi) / dt_s]
+    rate = np.r_[0.0, np.diff(psi) / np.diff(traj.t_s)]
     return rate + bias_radps + rng.normal(0.0, gyro_std_radps, size=rate.shape)
 
 

@@ -48,7 +48,8 @@ process noise on $s$. The vehicle moves along its heading with no
 sideslip, which is what lets the gyro hold the direction of travel
 against the fixes. GNSS position, wheel speed and magnetometer heading are
 the measurement rows. A row with no new reading is skipped, so a 1 Hz
-receiver works with 10 Hz wheels and gyro.
+receiver works with 10 Hz wheels and gyro. The step $\Delta t$ comes from
+the time stamps of each row; "Uneven time stamps" has what that costs.
 
 Two simpler filters came first and stay in `kf.py` as baselines. With GNSS
 alone and a constant-velocity model, a drag-off looks like a slightly
@@ -283,6 +284,27 @@ stops at 1 m/s^2 there are 0.97 and 1.01 alarms an hour at 10 and 1 Hz, and
 0.05 m/s sideways is found on 1.00 and 0.99 of runs. Standing still by
 itself raises no alarms: the gyro and magnetometer keep the heading.
 
+### Uneven time stamps
+
+A logger's stamps are never quite even, and the log does not say why. Either
+the samples were taken early or late, or they were even and the stamps are
+off. The two need opposite treatment (`uneven_steps.py`, 33 h of clean logs
+per row, 10 Hz, each sample or stamp off by up to the given time):
+
+| what is off | filter step | 5 ms, alarms/h | 20 ms, alarms/h |
+|---|---|---|---|
+| the samples | from the stamps | 1.03 | 1.00 |
+| the samples | mean step | 3.63 | 40.6 |
+| the stamps | from the stamps | 3.96 | 55.9 |
+
+The gyro makes the difference. A wrong step turns the heading by the yaw rate
+times the error, which at 0.1 rad/s and 20 ms is 2 mrad, against 0.055 mrad
+of gyro noise. With the mean step (`--fixed-step`) noisy stamps on even
+samples have no effect at all. Even logs give 1.09, and 0.05 m/s sideways is
+found on 0.97 or 0.98 of runs in every row. `detect` goes by the stamps
+unless told otherwise, and refuses a log where a step is more than 50 % off
+the median, since a row is then probably missing.
+
 ### What detect runs by default
 
 Position drift 0.25, speed 0.5 and heading 1.0, with the gyro offset,
@@ -479,3 +501,4 @@ entry with the full table.
 | `detect_options.py` | 24 min | 2026-12-30 |
 | `parked_start.py` | 3 min | 2026-12-28 |
 | `stop_and_go.py` | 9 min | 2026-12-30 |
+| `uneven_steps.py` | 6 min | 2026-12-30 |

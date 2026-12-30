@@ -17,6 +17,7 @@ from spoofdet.sim import (
     gnss_correlated_error,
     gnss_fixes,
     gyro_yaw_rate,
+    jitter_times,
     magnetometer,
     simulate_in_room,
     simulate_trajectory,
@@ -193,6 +194,22 @@ def gnss_odo_gyro(rng, n_steps, attack=None):
     if attack is not None:
         z = attack(z, traj)
     return traj, z, speed, rate
+
+
+def test_uneven_steps_keep_the_heading_when_the_filter_is_told(rng):
+    traj = jitter_times(rng, simulate_trajectory(rng, 1500, DT_S, ACC_STD), 0.02)
+    psi = np.unwrap(np.arctan2(traj.vel_mps[:, 1], traj.vel_mps[:, 0]))
+    speed, rate = wheel_speed(rng, traj, 0.0), gyro_yaw_rate(rng, traj, 0.0)
+    step_s = np.diff(traj.t_s, prepend=traj.t_s[0])
+    # a loose GNSS sd leaves the heading after the start to the gyro
+    err = {}
+    for name, dt_s in (("stamps", step_s), ("mean", DT_S)):
+        xs, _, _ = run_gnss_odo_gyro_filter(
+            traj.pos_m, speed, rate, dt_s, ACC_STD, 1.0, SPEED_STD, GYRO_STD
+        )
+        err[name] = np.std(xs[50:, 2] - psi[50:])
+    assert err["stamps"] < 1e-3
+    assert err["mean"] > 5 * err["stamps"]
 
 
 def test_mean_nis_of_matched_gnss_odo_gyro_filter_is_three(rng):

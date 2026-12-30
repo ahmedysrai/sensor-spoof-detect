@@ -12,6 +12,7 @@ from spoofdet.cli import (
     first_movement,
     main,
     read_log,
+    sample_step_s,
     start_rows,
 )
 
@@ -49,6 +50,12 @@ def test_read_log_rejects_uneven_steps(tmp_path):
     p = write(tmp_path / "a.csv", HEADER, rows)
     with pytest.raises(ValueError, match="sample step 0.2 s at t = 0.2 s"):
         read_log(p)
+
+
+def test_read_log_accepts_jittered_steps(tmp_path):
+    rows = [[t, 0, 0, 1, 0] for t in (0.0, 0.11, 0.2, 0.28, 0.4)]
+    p = write(tmp_path / "a.csv", HEADER, rows)
+    assert sample_step_s(read_log(p)) == pytest.approx(0.1)
 
 
 def test_read_log_rejects_empty_cell(tmp_path):
@@ -329,6 +336,29 @@ def test_braking_for_stops_does_not_alarm(tmp_path, gnss_hz):
     assert detect(log, tight)[2][:, 2].sum() > 10
 
 
+def test_samples_taken_unevenly_do_not_alarm(tmp_path):
+    # with one step length for every row the gyro turns the heading by the
+    # wrong angle whenever a sample is early or late
+    p = tmp_path / "log.csv"
+    main(["simulate", str(p), "--seed", "2", "--jitter-s", "0.02"])
+    log = read_log(p)
+    parse = build_parser().parse_args
+    assert not detect(log, parse(["detect", str(p)]))[2].any()
+    assert detect(log, parse(["detect", str(p), "--fixed-step"]))[2].any()
+
+
+def test_fixed_step_ignores_noise_on_the_stamps(tmp_path):
+    p = tmp_path / "log.csv"
+    main(["simulate", str(p), "--duration-s", "60"])
+    log = read_log(p)
+    args = build_parser().parse_args(["detect", str(p), "--fixed-step"])
+    even = detect(log, args)[1]
+    noise = np.random.default_rng(0).uniform(-0.02, 0.02, len(log["t_s"]))
+    noise[[0, -1]] = 0.0
+    noisy = detect({**log, "t_s": log["t_s"] + noise}, args)[1]
+    np.testing.assert_allclose(noisy, even, rtol=1e-9)
+
+
 def test_detect_says_when_the_vehicle_never_moves(tmp_path, capsys):
     p = str(tmp_path / "log.csv")
     main(["simulate", p, "--duration-s", "60", "--parked-s", "60"])
@@ -347,6 +377,11 @@ def test_wheel_noise_of_a_parked_vehicle_is_not_movement():
     # an encoder that counts no ticks reads exactly zero
     ticks_mps = np.r_[np.zeros(500), np.full(100, 0.3)]
     assert 490 < first_movement(ticks_mps, 0.1, 0.05) <= 500
+
+
+def test_simulate_refuses_jitter_that_can_reorder_samples(tmp_path, capsys):
+    assert main(["simulate", str(tmp_path / "a.csv"), "--jitter-s", "0.05"]) == 2
+    assert "out of order" in capsys.readouterr().err
 
 
 def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):

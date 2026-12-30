@@ -203,7 +203,7 @@ def fit_start_heading(fixes_m, speed_mps, yaw_rate_radps, dt_s, gnss_std_m):
     and turns inside the window cost nothing, which a straight-line fit to
     the fixes would not allow. Returns pos_m (2,), psi_rad, its variance
     and |(c, s)|, which should be close to 1 if the wheel speed scale is
-    right.
+    right. `dt_s` is as in run_gnss_odo_gyro_filter.
 
     Rows of `fixes_m` that are NaN (no fix on that sample, for a receiver
     slower than the wheel and gyro rate) are left out of the solve; the
@@ -212,6 +212,7 @@ def fit_start_heading(fixes_m, speed_mps, yaw_rate_radps, dt_s, gnss_std_m):
     underdetermined.
     """
     n = len(fixes_m)
+    dt_s = np.broadcast_to(dt_s, n)
     have = np.isfinite(fixes_m).all(axis=1)
     if have.sum() < 2:
         raise ValueError(
@@ -219,10 +220,10 @@ def fit_start_heading(fixes_m, speed_mps, yaw_rate_radps, dt_s, gnss_std_m):
         )
     # heading of each step relative to the final heading, and the
     # dead-reckoned position of each fix relative to the final fix
-    rel_psi = -np.r_[np.cumsum((yaw_rate_radps[1:] * dt_s)[::-1])[::-1], 0.0]
+    rel_psi = -np.r_[np.cumsum((yaw_rate_radps[1:] * dt_s[1:])[::-1])[::-1], 0.0]
     step = (
         speed_mps[:-1, None]
-        * dt_s
+        * dt_s[1:, None]
         * np.column_stack([np.cos(rel_psi[:-1]), np.sin(rel_psi[:-1])])
     )
     d = -np.r_[np.cumsum(step[::-1], axis=0)[::-1], np.zeros((1, 2))]
@@ -278,6 +279,9 @@ def run_gnss_odo_gyro_filter(
     gyro, so unlike run_gnss_odo_filter this needs no heading check. Raises
     ValueError if the start heading sd is over `max_heading_std_rad`, which
     happens when the vehicle barely moves in the start window.
+
+    `dt_s` is one step for the whole run, or an array (n,) with the time from
+    sample k - 1 to sample k at k; its first entry is not used.
 
     Returns the state track, the NIS per step and the innovations in the
     track frame, (n, 3): position along and across the predicted heading
@@ -346,12 +350,18 @@ def run_gnss_odo_gyro_filter(
     """
     n = len(fixes_m)
     k0 = n_init - 1
+    dt_s = np.broadcast_to(dt_s, n)
+    t_s = np.cumsum(dt_s) - dt_s[0]
     gm = gnss_corr_std_m is not None
     if gm and gnss_corr_time_s is None:
         raise ValueError("gnss_corr_std_m needs gnss_corr_time_s")
     fit_std_m = np.hypot(gnss_std_m, gnss_corr_std_m) if gm else gnss_std_m
     pos0, psi0, psi_var, _ = fit_start_heading(
-        fixes_m[:n_init], speed_mps[:n_init], yaw_rate_radps[:n_init], dt_s, fit_std_m
+        fixes_m[:n_init],
+        speed_mps[:n_init],
+        yaw_rate_radps[:n_init],
+        dt_s[:n_init],
+        fit_std_m,
     )
     if psi_var > max_heading_std_rad**2:
         raise ValueError(
@@ -363,7 +373,7 @@ def run_gnss_odo_gyro_filter(
     # exact value matters little, the first GNSS updates settle it.
     P = np.diag([gnss_std_m**2, gnss_std_m**2, psi_var, speed_std_mps**2])
     if bias_std_radps is not None:
-        half_window_s = 0.5 * k0 * dt_s
+        half_window_s = 0.5 * t_s[k0]
         x = np.r_[x, 0.0]
         P = np.pad(P, (0, 1))
         P[4, 4] = bias_std_radps**2
@@ -387,8 +397,6 @@ def run_gnss_odo_gyro_filter(
             P[i, i] += c2
             P[i_gm + i, i_gm + i] = c2
             P[i, i_gm + i] = P[i_gm + i, i] = -c2
-        a_gm = np.exp(-dt_s / gnss_corr_time_s)
-        q_gm = c2 * (1.0 - a_gm**2)
     ws = wheel_scale_std is not None
     if ws:
         i_ws = len(x)
@@ -400,7 +408,8 @@ def run_gnss_odo_gyro_filter(
         P[3, i_ws] = P[i_ws, 3] = -x[3] * wheel_scale_std**2
     if hard_iron_hold_s is not None and not hard_iron:
         raise ValueError("hard_iron_hold_s needs the hard-iron offset states")
-    k_hold = n if hard_iron_hold_s is None else round(hard_iron_hold_s / dt_s)
+    # half a step early, so rounding in t_s does not move the hold by a sample
+    hold_s = np.inf if hard_iron_hold_s is None else hard_iron_hold_s
 
     m = len(x)
     r = [gnss_std_m**2, gnss_std_m**2, speed_std_mps**2]
@@ -423,7 +432,7 @@ def run_gnss_odo_gyro_filter(
             x,
             P,
             yaw_rate_radps[k],
-            dt_s,
+            dt_s[k],
             accel_std_mps2,
             gyro_std_radps,
             bias_rw_radps,
@@ -431,6 +440,8 @@ def run_gnss_odo_gyro_filter(
         )
         if gm:
             # unicycle_predict leaves these with F = 1 and no noise
+            a_gm = np.exp(-dt_s[k] / gnss_corr_time_s)
+            q_gm = c2 * (1.0 - a_gm**2)
             g = slice(i_gm, i_gm + 2)
             x[g] *= a_gm
             P[g, :] *= a_gm
@@ -460,7 +471,7 @@ def run_gnss_odo_gyro_filter(
         S_track = T @ (H @ P @ H.T + R) @ T.T
         nu_track[k] = np.where(have, T @ nu / np.sqrt(np.diag(S_track)), np.nan)
         if have.any():
-            held = slice(i_hi, i_hi + 2) if k >= k_hold else None
+            held = slice(i_hi, i_hi + 2) if t_s[k] >= hold_s - 0.5 * dt_s[k] else None
             x, P, nis_vals[k] = _update(
                 x, P, nu[have], H[have], R[np.ix_(have, have)], held
             )

@@ -32,7 +32,7 @@ The pull starts at 60 s, and the same seed without the attack gives no alarms.
 A clean log gets about one false alarm an hour, so look for a long train on one
 column and don't read much into a single alarm.
 
-The log is a CSV with a header and one row per sample at a fixed rate:
+The log is a CSV with a header and one row per sample, without gaps:
 
 | column | content |
 |---|---|
@@ -62,6 +62,9 @@ matter:
   Raise it for fewer false alarms.
 - `--accel-std` (2.0 m/s^2) should be near the hardest braking of the
   vehicle. Set to 0.2, every stop raises alarms on the speed column.
+- `--fixed-step` is for loggers that stamp evenly sampled data late or
+  roughly. By default uneven stamps are taken as the true sample times; if
+  they are not, 20 ms of error at 10 Hz gives 56 false alarms an hour.
 - `--wheel-scale-std 0` takes the wheel radius as exact. By default a radius
   up to about 5 % off is learned, at some cost against slow pulls along the
   track; see "Where it fails".
