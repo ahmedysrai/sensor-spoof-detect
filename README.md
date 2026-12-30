@@ -60,6 +60,8 @@ matter:
 - `--threshold` defaults to a value for the log's GNSS rate, 13.5 at 1 Hz to
   18.25 at 10 Hz, set for the default drifts with the other sensors at 10 Hz.
   Raise it for fewer false alarms.
+- `--accel-std` (2.0 m/s^2) should be near the hardest braking of the
+  vehicle. Set to 0.2, every stop raises alarms on the speed column.
 - `--wheel-scale-std 0` takes the wheel radius as exact. By default a radius
   up to about 5 % off is learned, at some cost against slow pulls along the
   track; see "Where it fails".
@@ -73,10 +75,10 @@ found and the median delay (`python experiments/detect_options.py`, about
 
 | GNSS | false alarms/h | 0.05 m/s sideways | 0.1 m/s sideways | 0.05 m/s along | 5 m jump |
 |---|---|---|---|---|---|
-| 10 Hz | 1.08 | 0.98, 26 s | 1.00, 13 s | 1.00, 24 s | 1.00, 0.6 s |
-| 5 Hz | 1.07 | 0.97, 31 s | 1.00, 17 s | 0.98, 31 s | 1.00, 1.0 s |
-| 2 Hz | 0.93 | 0.95, 51 s | 1.00, 26 s | 0.96, 48 s | 1.00, 2.5 s |
-| 1 Hz | 0.98 | 0.95, 76 s | 1.00, 35 s | 0.98, 63 s | 1.00, 5.0 s |
+| 10 Hz | 1.10 | 0.98, 26 s | 1.00, 13 s | 1.00, 24 s | 1.00, 0.6 s |
+| 5 Hz | 1.02 | 0.97, 31 s | 1.00, 17 s | 0.98, 32 s | 1.00, 1.0 s |
+| 2 Hz | 1.00 | 0.95, 51 s | 1.00, 26 s | 0.96, 48 s | 1.00, 2.5 s |
+| 1 Hz | 0.95 | 0.95, 75 s | 1.00, 35 s | 0.97, 69 s | 1.00, 5.0 s |
 
 Other detectors against a CUSUM with the usual drift of 0.5 sd, all on the
 filter without the learned wheel scale, GNSS at 10 Hz, every threshold set to
@@ -107,21 +109,22 @@ scans.
 ## Where it fails
 
 - With 2 m of GNSS error correlated over a minute and the filter told so,
-  only 0.25 of 0.05 m/s drags and 0.33 of 0.1 m/s drags are found, against
+  only 0.23 of 0.05 m/s drags and 0.33 of 0.1 m/s drags are found, against
   about 0.16 from false alarms alone. The filter turns its heading onto the
   spoofed track and calls the difference magnetometer offset. Jumps are still
   found at once.
 - An along-track drag that is there from power-on, on a vehicle at a steady
   speed, can hide in the learned wheel scale. `--wheel-scale-std 0` closes
   that gap if the radius is known to well under 1 %.
-- Wheel slip is not handled. A 2 s slip of 20 % once a minute alarms about 220
+- Wheel slip is not handled. A 2 s slip of 20 % once a minute alarms about 150
   times an hour.
 - The LiDAR check assumes an exact map and an empty room. A real box that the
   map lacks looks the same as a fake object.
 - Fixes that come in while the vehicle is still parked at the start are not
   checked, so a pull that is over by the pull-away goes unseen.
 - The simulated vehicle is planar and never slides sideways. The results above
-  are for drives without a stop.
+  are for drives without a stop; with a 10 s stop once a minute the 10 Hz and
+  1 Hz numbers stay about the same (`python experiments/stop_and_go.py`).
 
 HOW_IT_WORKS.md has the filters, the detectors, what the simulation assumes
 and the script behind every number, with run times.

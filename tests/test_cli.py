@@ -283,6 +283,19 @@ def test_simulate_writes_stops(tmp_path):
     assert (read_log(p)["speed_mps"] > 0.5).all()
 
 
+@pytest.mark.parametrize("gnss_hz", ["10", "1"])
+def test_braking_for_stops_does_not_alarm(tmp_path, gnss_hz):
+    p = str(tmp_path / "log.csv")
+    stops = ["--stops-per-min", "1", "--stop-accel", "2"]
+    main(["simulate", p, "--seed", "2", "--gnss-hz", gnss_hz, *stops])
+    log = read_log(p)
+    _, _, alarms = detect(log, build_parser().parse_args(["detect", p]))
+    assert not alarms.any()
+    # the sd that fits driving without stops
+    tight = build_parser().parse_args(["detect", p, "--accel-std", "0.2"])
+    assert detect(log, tight)[2][:, 2].sum() > 10
+
+
 def test_detect_says_when_the_vehicle_never_moves(tmp_path, capsys):
     p = str(tmp_path / "log.csv")
     main(["simulate", p, "--duration-s", "60", "--parked-s", "60"])

@@ -1691,3 +1691,83 @@ Logs that start on the move gave 1.08 and 0.98 an hour, and 0.98 (26 s) and
 0.95 (76 s), so the poorer start heading does not show 60 s later. Fixes
 that come in while the vehicle is parked are not checked. A stop in the
 middle of a drive is still not simulated.
+
+## 2026-12-30
+
+Stops in the middle of a drive (`simulate --stops-per-min`). The first
+clean logs with a 10 s stop about once a minute alarmed over 350 times an
+hour, almost all on the speed column. Standing still is not the problem,
+the braking is. The filter expects 0.2 m/s^2 of white acceleration, the
+value the simulated drives are made with, and 0.5 m/s^2 held for 4 s
+leaves the predicted speed behind the wheels on every one of those rows.
+
+Tried `--accel-std` at 0.2, 0.5, 1.0 and 2.0 against braking at 0.5, 1 and
+3 m/s^2 (experiments/stop_and_go.py, 40 logs per row, the 0.5 rows left
+out here):
+
+```
+GNSS  | braking | accel sd | alarms/h along, across, speed, heading
+10 Hz | 0.5 | 0.2 | 5.3, 0.0, 362.0, 0.0
+10 Hz | 0.5 | 1.0 | 0.3, 0.0, 0.0, 0.0
+10 Hz | 0.5 | 2.0 | 0.3, 0.0, 0.0, 0.0
+10 Hz |   1 | 0.2 | 15.3, 0.0, 425.0, 0.0
+10 Hz |   1 | 1.0 | 0.3, 0.0, 10.4, 0.0
+10 Hz |   1 | 2.0 | 0.3, 0.0, 0.0, 0.0
+10 Hz |   3 | 0.2 | 48.6, 0.2, 402.4, 0.0
+10 Hz |   3 | 1.0 | 0.6, 0.0, 53.4, 0.0
+10 Hz |   3 | 2.0 | 0.6, 0.0, 0.3, 0.0
+ 1 Hz | 0.5 | 0.2 | 18.0, 1.1, 492.7, 0.0
+ 1 Hz | 0.5 | 1.0 | 0.8, 0.8, 0.0, 0.0
+ 1 Hz | 0.5 | 2.0 | 0.8, 0.8, 0.0, 0.0
+ 1 Hz |   1 | 0.2 | 41.5, 0.8, 564.5, 0.0
+ 1 Hz |   1 | 1.0 | 0.5, 0.5, 32.8, 0.0
+ 1 Hz |   1 | 2.0 | 0.5, 0.5, 0.0, 0.0
+ 1 Hz |   3 | 0.2 | 102.0, 1.7, 495.7, 0.0
+ 1 Hz |   3 | 1.0 | 0.9, 0.5, 86.1, 0.0
+ 1 Hz |   3 | 2.0 | 0.8, 0.5, 6.0, 0.0
+```
+
+A loose speed state could have cost detection. It does not (200 clean and
+100 attacked logs per cell, stops braking at 1 m/s^2):
+
+```
+GNSS  | accel sd | stops | clean/h | found (delay s): drag-across 0.05 | drag-along 0.05 | jump 5
+10 Hz | 0.2 | no | 0.88 (29, 33 h) | 0.98 (25.6) | 1.00 (23.9) | 1.00 (0.6)
+10 Hz | 2.0 | no | 0.94 (31, 33 h) | 0.98 (25.8) | 1.00 (24.2) | 1.00 (0.6)
+10 Hz | 2.0 | yes | 0.97 (32, 33 h) | 1.00 (24.9) | 1.00 (24.0) | 1.00 (0.5)
+ 1 Hz | 0.2 | no | 0.95 (31, 33 h) | 0.95 (76.0) | 0.98 (63.0) | 1.00 (5.0)
+ 1 Hz | 2.0 | no | 0.92 (30, 33 h) | 0.95 (75.0) | 0.97 (69.0) | 1.00 (5.0)
+ 1 Hz | 2.0 | yes | 1.01 (33, 33 h) | 0.99 (68.0) | 0.98 (69.0) | 1.00 (5.0)
+```
+
+The wheels correct the speed on every row either way, and a drag shows on
+the position columns, so there is nothing to lose there. 2.0 is now the
+default. All of detect_options.py again with it, nothing else changed:
+
+```
+clean at 10 Hz with
+radius +2 %                   | 1.21/h (20, 17 h)
+radius -5 %                   | 1.15/h (19, 17 h)
+no magnetometer               | 0.61/h (10, 17 h)
+2 uT hard iron                | 1.21/h (20, 17 h)
+slip 20 %, 2 s a minute       | 151.47/h (2503, 17 h)
+2.06 m GNSS wander, modelled  | 1.15/h (19, 17 h)
+same, taken as 2.12 m white   | 856.70/h (14157, 17 h)
+found with the wander modelled (delay s): drag-across 0.05 | drag-across 0.1 | drag-along 0.05 | jump 5
+0.23 (228.5) | 0.33 (277.8) | 0.13 (163.7) | 1.00 (0.2)
+GNSS  | threshold | clean/h (alarms, h) | found (delay s): drag-across 0.05 | drag-across 0.1 | drag-along 0.05 | jump 5
+10 Hz | 18.25 | 1.10 (91, 83) | 0.98 (25.8) | 1.00 (12.7) | 1.00 (24.2) | 1.00 (0.6)
+ 5 Hz | 17.00 | 1.02 (84, 83) | 0.97 (31.4) | 1.00 (16.6) | 0.98 (31.6) | 1.00 (1.0)
+ 2 Hz | 15.01 | 1.00 (82, 82) | 0.95 (51.0) | 1.00 (25.5) | 0.96 (47.8) | 1.00 (2.5)
+ 1 Hz | 13.50 | 0.95 (78, 82) | 0.95 (75.0) | 1.00 (35.0) | 0.97 (69.0) | 1.00 (5.0)
+```
+
+Within a few alarms of the table of 12-24. The two that moved: slip alarms
+drop from 221 to 151 an hour, and the 1 Hz along drag takes 69 s instead
+of 63 s. The older scripts pass `--accel-std 0.2`, the value they were run
+with.
+
+Not covered: braking harder than the sd allows (3 m/s^2 with 2.0 at 1 Hz
+GNSS gives 6 an hour), and a vehicle that turns on the spot while stopped.
+Wheels that read exactly zero at rest, as an encoder does, are fine: 2
+alarms in 3.3 h over 20 logs (scratch run).

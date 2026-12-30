@@ -469,9 +469,10 @@ def build_parser():
     d.add_argument(
         "--accel-std",
         type=non_negative,
-        default=0.2,
+        default=2.0,
         metavar="MPS2",
-        help="along-track acceleration sd in m/s^2 (default 0.2)",
+        help="along-track acceleration sd in m/s^2; keep it near the hardest "
+        "braking, or stops raise false alarms on the speed column (default 2.0)",
     )
     d.add_argument(
         "--gyro-offset-std-dps",

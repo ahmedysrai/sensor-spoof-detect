@@ -260,31 +260,54 @@ GNSS is slower to detect with because there are fewer fixes to add up;
 lowering the threshold at 1 Hz buys back only 3 s of the 27 s that a
 0.1 m/s drag loses against 10 Hz (`gnss_rate_threshold.py`).
 
+### Stops
+
+The simulated drives above never stop. With a 10 s stop about once a
+minute, a filter told the 0.2 m/s^2 of acceleration noise the drives are
+made with alarms hundreds of times an hour, nearly all on the speed
+column. Alarms an hour on that column (`stop_and_go.py`, 6.6 h per cell,
+GNSS at 10 Hz):
+
+| braking | acceleration sd 0.2 | 0.5 | 1.0 | 2.0 |
+|---|---|---|---|---|
+| 0.5 m/s^2 | 362 | 70 | 0.0 | 0.0 |
+| 1 m/s^2 | 425 | 125 | 10.4 | 0.0 |
+| 3 m/s^2 | 402 | 156 | 53 | 0.3 |
+
+Braking holds one acceleration for seconds, so the predicted speed stays
+behind the wheels in the same direction all the way down and the CUSUM adds
+that up. An sd near the braking itself lets the speed state follow. It costs
+nothing measurable against GNSS attacks, because the wheels then correct the
+speed on every row and the drag shows on the position columns. With 2.0 and
+stops at 1 m/s^2 there are 0.97 and 1.01 alarms an hour at 10 and 1 Hz, and
+0.05 m/s sideways is found on 1.00 and 0.99 of runs. Standing still by
+itself raises no alarms: the gyro and magnetometer keep the heading.
+
 ### What detect runs by default
 
 Position drift 0.25, speed 0.5 and heading 1.0, with the gyro offset,
-hard-iron and wheel scale states on. The heading drift is higher because
-it halves the alarms after a real change of the magnetometer offset and
-costs nothing on the drags (`hard_iron_hold_gm.py`). It would cost
-sensitivity to an attack on the magnetometer itself, which is not
-simulated. The threshold is
-13.5, 17.0 or 18.25 at 1, 5 or 10 Hz GNSS and a straight line in the log
-of the rate in between.
+hard-iron and wheel scale states on and an acceleration sd of 2.0 m/s^2.
+The heading drift is higher because it halves the alarms after a real
+change of the magnetometer offset and costs nothing on the drags
+(`hard_iron_hold_gm.py`). It would cost sensitivity to an attack on the
+magnetometer itself, which is not simulated. The threshold is 13.5, 17.0
+or 18.25 at 1, 5 or 10 Hz GNSS and a straight line in the log of the rate
+in between.
 
-Those thresholds were set without the scale state and with a heading drift
-of 0.5, so `detect_options.py` checks the combination without tuning
-anything. Its main table is in the README: 0.93 to 1.08 false alarms an
-hour from 1 to 10 Hz, 2 Hz included, where the threshold is interpolated.
-Other clean logs at 10 Hz, 16.5 h each:
+Those thresholds were set without the scale state, with a heading drift
+of 0.5 and an acceleration sd of 0.2, so `detect_options.py` checks the
+combination without tuning anything. Its main table is in the README: 0.95
+to 1.10 false alarms an hour from 1 to 10 Hz, 2 Hz included, where the
+threshold is interpolated. Other clean logs at 10 Hz, 16.5 h each:
 
 | clean log | alarms/h |
 |---|---|
-| wheel radius +2 %, -5 % | 1.15, 1.15 |
-| 2 uT hard-iron offset | 1.15 |
+| wheel radius +2 %, -5 % | 1.21, 1.15 |
+| 2 uT hard-iron offset | 1.21 |
 | no magnetometer | 0.61 |
-| slip 20 %, 2 s once a minute | 221 |
+| slip 20 %, 2 s once a minute | 151 |
 | 2.06 m GNSS wander (60 s), modelled | 1.15 |
-| the same wander taken as white noise | 856 |
+| the same wander taken as white noise | 857 |
 
 ### GNSS error that wanders
 
@@ -401,7 +424,7 @@ clean runs did that, all before 7.5 s.
   wheels against an accelerometer would help with slip; the simulator does
   not model one.
 - Every threshold assumes that clean runs in the field look like these. A
-  vehicle that stops, reverses or slides needs its own, and the Gaussian
+  vehicle that reverses or slides needs its own, and the Gaussian
   would have to be refitted on its clean logs. The default thresholds also
   assume wheel speed and gyro at 10 Hz.
 - The LiDAR check needs an exact map. A fixed range error or a map a few
@@ -453,5 +476,6 @@ entry with the full table.
 | `lidar_residuals.py` | 30 s | 2026-12-19 |
 | `lidar_scan_fit.py` | 7 min | 2026-12-21 |
 | `lidar_alarms.py` | 8 min | 2026-12-22 |
-| `detect_options.py` | 24 min | 2026-12-24 |
+| `detect_options.py` | 24 min | 2026-12-30 |
 | `parked_start.py` | 3 min | 2026-12-28 |
+| `stop_and_go.py` | 9 min | 2026-12-30 |
