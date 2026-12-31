@@ -32,7 +32,7 @@ The pull starts at 60 s, and the same seed without the attack gives no alarms.
 A clean log gets about one false alarm an hour, so look for a long train on one
 column and don't read much into a single alarm.
 
-The log is a CSV with a header and one row per sample, without gaps:
+The log is a CSV with a header and one row per sample:
 
 | column | content |
 |---|---|
@@ -46,7 +46,8 @@ Other columns, blank lines and lines starting with `#` are ignored. Leave the
 GNSS and magnetometer cells empty on rows without a new reading, so a 1 Hz
 receiver goes in without resampling. The log may start before the receiver has a
 fix or with the vehicle parked: the filter gets its heading from the first 5 to
-10 s of driving with fixes, and checks nothing before that. `--out` writes the
+10 s of driving with fixes, and checks nothing before that. Missing rows are
+bridged up to 10 s at a time; split the log at a longer gap. `--out` writes the
 NIS, the innovations and the alarm flag per step. The exit status is 0 with no
 alarms, 1 with alarms and 2 for a log it cannot use.
 
@@ -125,6 +126,9 @@ scans.
   map lacks looks the same as a fake object.
 - Fixes that come in while the vehicle is still parked at the start are not
   checked, so a pull that is over by the pull-away goes unseen.
+- Missing rows let a slow pull hide. With a 3 s gap twice a minute, 0.05 m/s
+  sideways is found on 0.80 of runs at 10 Hz and 0.63 at 1 Hz. Single lost
+  rows change nothing (`python experiments/missing_rows.py`).
 - The simulated vehicle is planar and never slides sideways. The results above
   are for drives without a stop; with a 10 s stop once a minute the 10 Hz and
   1 Hz numbers stay about the same (`python experiments/stop_and_go.py`).

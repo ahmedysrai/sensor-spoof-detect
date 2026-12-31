@@ -1814,3 +1814,46 @@ one is the practical check.
 
 Still refused: any log with a missing row. The gyro reading for the lost
 time is gone, so the heading needs extra process noise over the gap.
+
+## 2026-12-31
+
+Logs with missing rows go through detect now. The lost rows are put back
+empty, with the yaw rate on a straight line across the gap, and the filter
+predicts through them.
+
+The line alone is no good: the turn it misses goes into the heading as if the
+gyro had measured it. The first table is that, for two gaps a minute (40 logs
+per row). The second has process noise for the missed turn, measured on
+the rest of the same log, and sqrt(m) times the acceleration sd over m rows
+(`python experiments/missing_rows.py`):
+
+```
+gap   | no spread, alarms/h along, across, speed, heading
+0.1 s | 4.1, 17.1, 0.0, 22.7
+  1 s | 3.5, 70.1, 0.0, 338.8
+  3 s | 36.8, 533.4, 0.0, 1213.0
+GNSS  | gap   | clean/h (alarms, h) | found (delay s): drag-across 0.05 | drag-along 0.05 | jump 5
+10 Hz |   0 s | 1.09 (36, 33 h) | 0.98 (25.8) | 1.00 (24.2) | 1.00 (0.6)
+10 Hz | 0.1 s | 1.15 (38, 33 h) | 0.98 (26.2) | 1.00 (24.6) | 1.00 (0.6)
+10 Hz |   1 s | 1.06 (35, 33 h) | 0.98 (27.0) | 0.90 (35.1) | 1.00 (0.6)
+10 Hz |   3 s | 1.03 (34, 33 h) | 0.80 (38.1) | 0.84 (37.6) | 0.92 (0.6)
+ 1 Hz |   0 s | 1.22 (40, 33 h) | 0.95 (75.0) | 0.97 (69.0) | 1.00 (5.0)
+ 1 Hz | 0.1 s | 1.28 (42, 33 h) | 0.95 (76.0) | 0.97 (70.0) | 1.00 (5.0)
+ 1 Hz |   1 s | 0.61 (20, 33 h) | 0.89 (75.0) | 0.63 (102.0) | 0.97 (6.0)
+ 1 Hz |   3 s | 0.43 (14, 33 h) | 0.63 (122.0) | 0.49 (142.0) | 0.74 (5.0)
+```
+
+The clean rate stays down, and the bill comes in detection. At 1 Hz the clean
+rate even halves with 1 s gaps, probably for the same reason the drags get
+lost: each gap loosens position, heading and speed, and the next fixes pull them back in
+with small innovations. In the 3 s jump cells (0.92 and 0.74) about one log in
+ten has a gap over the start of the jump at 60 s.
+
+The simulated yaw rate is drawn new on every row, which is the worst case for
+a straight line. A scratch run on smooth steering (`simulate_in_room` in a
+100 m square, 40 logs, 3 s gaps) gave 1.0 alarms/h with the measured noise and
+about 2850 without, so the noise is not only there for the white rate.
+
+The 10 s limit is a choice. In another scratch run, 10 and 20 s gaps once a
+minute gave no more false alarms than 5 s ones, except one 20 s log refused
+for never having enough rows in a stretch to measure the turns on.

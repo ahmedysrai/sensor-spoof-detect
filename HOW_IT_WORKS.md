@@ -302,8 +302,39 @@ times the error, which at 0.1 rad/s and 20 ms is 2 mrad, against 0.055 mrad
 of gyro noise. With the mean step (`--fixed-step`) noisy stamps on even
 samples have no effect at all. Even logs give 1.09, and 0.05 m/s sideways is
 found on 0.97 or 0.98 of runs in every row. `detect` goes by the stamps
-unless told otherwise, and refuses a log where a step is more than 50 % off
-the median, since a row is then probably missing.
+unless told otherwise. A step under half the median is refused as a wrong or
+doubled stamp, and one over 1.5 times the median is a gap.
+
+### Missing rows
+
+`detect` puts the rows of a gap back with evenly spaced times and no fix,
+speed or magnetometer reading, so the filter only predicts through them. The
+yaw rate has to come from somewhere: it is a straight line between the
+readings on either side. How wrong that is depends on how the vehicle steers,
+so it is measured on the log itself, by drawing the same line across every
+stretch of that length that has its rows and taking the rms of the turn it
+misses. That goes in as process noise on the heading. The acceleration sd is
+raised by $\sqrt{m}$ over $m$ rows, which allows for braking all the way
+through the gap.
+
+Without the extra noise, 1 s gaps twice a minute give about 340 heading and 70
+across alarms an hour. With it (`missing_rows.py`, two gaps a minute, 33 h of
+clean logs and 100 attacked ones per cell, delays in s):
+
+| GNSS | gap | alarms/h | 0.05 m/s sideways | 0.05 m/s along | 5 m jump |
+|---|---|---|---|---|---|
+| 10 Hz | none | 1.09 | 0.98, 26 | 1.00, 24 | 1.00, 0.6 |
+| 10 Hz | 0.1 s | 1.15 | 0.98, 26 | 1.00, 25 | 1.00, 0.6 |
+| 10 Hz | 1 s | 1.06 | 0.98, 27 | 0.90, 35 | 1.00, 0.6 |
+| 10 Hz | 3 s | 1.03 | 0.80, 38 | 0.84, 38 | 0.92, 0.6 |
+| 1 Hz | none | 1.22 | 0.95, 75 | 0.97, 69 | 1.00, 5.0 |
+| 1 Hz | 0.1 s | 1.28 | 0.95, 76 | 0.97, 70 | 1.00, 5.0 |
+| 1 Hz | 1 s | 0.61 | 0.89, 75 | 0.63, 102 | 0.97, 6.0 |
+| 1 Hz | 3 s | 0.43 | 0.63, 122 | 0.49, 142 | 0.74, 5.0 |
+
+A lost row costs nothing. A longer gap costs detection, probably because
+after it the filter takes the vehicle's place from the fixes again, and whatever the pull
+had built up by then goes with it. Gaps over 10 s are refused.
 
 ### What detect runs by default
 
@@ -502,3 +533,4 @@ entry with the full table.
 | `parked_start.py` | 3 min | 2026-12-28 |
 | `stop_and_go.py` | 9 min | 2026-12-30 |
 | `uneven_steps.py` | 6 min | 2026-12-30 |
+| `missing_rows.py` | 9 min | 2026-12-31 |

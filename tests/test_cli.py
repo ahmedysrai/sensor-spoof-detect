@@ -3,6 +3,7 @@ import re
 import numpy as np
 import pytest
 
+from spoofdet import cli
 from spoofdet.cli import (
     alarm_intervals,
     build_parser,
@@ -10,6 +11,7 @@ from spoofdet.cli import (
     cusum_threshold,
     detect,
     first_movement,
+    gap_noise,
     main,
     read_log,
     sample_step_s,
@@ -44,11 +46,28 @@ def test_read_log_rejects_one_magnetometer_column(tmp_path):
         read_log(p)
 
 
-def test_read_log_rejects_uneven_steps(tmp_path):
-    # one sample dropped at t = 0.3 s
-    rows = [[t, 0, 0, 1, 0] for t in (0.0, 0.1, 0.2, 0.4, 0.5)]
-    p = write(tmp_path / "a.csv", HEADER, rows)
-    with pytest.raises(ValueError, match="sample step 0.2 s at t = 0.2 s"):
+def test_read_log_puts_missing_rows_back(tmp_path):
+    # two samples dropped after t = 0.2 s, stamps 10 ms off on either side
+    rows = [[0.0, 0, 0, 1, 0], [0.1, 0, 0, 1, 0], [0.21, 7, 7, 1, 0.3]]
+    rows += [[0.49, 9, 9, 4, 0], [0.6, 0, 0, 4, 0], [0.7, 0, 0, 4, 0]]
+    log = read_log(write(tmp_path / "a.csv", HEADER, rows))
+    assert np.flatnonzero(log["filled"]).tolist() == [3, 4]
+    np.testing.assert_allclose(log["t_s"][2:6], [0.21, 0.303, 0.397, 0.49], atol=1e-3)
+    np.testing.assert_allclose(log["speed_mps"][2:6], [1, 2, 3, 4])
+    np.testing.assert_allclose(log["yaw_rate_radps"][2:6], [0.3, 0.2, 0.1, 0])
+    assert np.isnan(log["east_m"]).tolist() == log["filled"].tolist()
+
+
+@pytest.mark.parametrize(
+    "t_s, message",
+    [
+        ((0.0, 0.1, 0.2, 0.2, 0.3, 0.4), "sample step 0 s at t = 0.2 s"),
+        ((0.0, 0.1, 0.2, 10.4, 10.5, 10.6), "no rows for 10.2 s after t = 0.2 s"),
+    ],
+)
+def test_read_log_rejects_doubled_rows_and_long_gaps(tmp_path, t_s, message):
+    p = write(tmp_path / "a.csv", HEADER, [[t, 0, 0, 1, 0] for t in t_s])
+    with pytest.raises(ValueError, match=message):
         read_log(p)
 
 
@@ -154,7 +173,7 @@ def test_read_log_ignores_other_columns(tmp_path):
     p = tmp_path / "a.csv"
     p.write_text("mode," + HEADER + ",hdop\nauto,0,1,2,1,0,\nauto,0.1,3,4,1,0,0.9\n")
     log = read_log(p)
-    assert list(log) == HEADER.split(",")
+    assert set(log) == {"filled", *HEADER.split(",")}
     np.testing.assert_array_equal(log["t_s"], [0.0, 0.1])
     np.testing.assert_array_equal(log["north_m"], [2.0, 4.0])
 
@@ -357,6 +376,63 @@ def test_fixed_step_ignores_noise_on_the_stamps(tmp_path):
     noise[[0, -1]] = 0.0
     noisy = detect({**log, "t_s": log["t_s"] + noise}, args)[1]
     np.testing.assert_allclose(noisy, even, rtol=1e-9)
+
+
+def gap_log(rate, lost):
+    n = len(rate)
+    filled = np.zeros(n, dtype=bool)
+    filled[lost] = True
+    return {"t_s": 0.1 * np.arange(n), "yaw_rate_radps": rate, "filled": filled}
+
+
+def test_gap_noise_is_what_the_line_misses_elsewhere_in_the_log():
+    args = build_parser().parse_args(["detect", "x", "--gyro-std", "0"])
+    lost = [100, 200, 201, 202, 203]
+    # a line misses nothing of a steadily tightening turn
+    accel_std, gyro_std = gap_noise(gap_log(np.linspace(0, 0.5, 1000), lost), args)
+    assert np.max(gyro_std) < 1e-12
+    np.testing.assert_allclose(accel_std[99:102], [2, 2, 2])
+    np.testing.assert_allclose(accel_std[199:205], [2, 4, 4, 4, 4, 2])
+    # white rates: m of them minus m times the mean of two, variance
+    # m + m^2 / 2, spread over m rows
+    rate = np.random.default_rng(0).normal(0.0, 0.1, 50_000)
+    _, gyro_std = gap_noise(gap_log(rate, lost), args)
+    assert gyro_std[100] == pytest.approx(0.1 * np.sqrt(1.5), rel=0.03)
+    assert gyro_std[201] == pytest.approx(0.1 * np.sqrt(3.0), rel=0.03)
+    assert gyro_std[99] == 0.0
+
+
+def test_missing_rows_do_not_alarm_or_hide_a_drag(tmp_path, monkeypatch):
+    p = str(tmp_path / "log.csv")
+    sim = ["simulate", p, "--seed", "2", "--gaps-per-min", "2", "--gap-s", "2"]
+    args = build_parser().parse_args(["detect", p])
+    main([*sim, "--attack", "drag-across"])
+    log = read_log(p)
+    alarm_s = log["t_s"][detect(log, args)[2].any(axis=1)]
+    assert 60.0 < alarm_s[0] < 100.0
+    main(sim)
+    log = read_log(p)
+    # a clean log has one false alarm in 6 (10 min at about one an hour)
+    assert detect(log, args)[2].sum() <= 1
+    # the turns lost in the gaps, taken as known
+    even = np.ones(len(log["t_s"]))
+    monkeypatch.setattr(cli, "gap_noise", lambda *_: (2.0 * even, 5.5e-4 * even))
+    assert detect(log, args)[2].sum() > 10
+
+
+def test_detect_out_leaves_out_the_rows_it_filled(tmp_path, capsys):
+    log, out = tmp_path / "log.csv", tmp_path / "steps.csv"
+    main(["simulate", str(log), "--duration-s", "60"])
+    head, *lines = log.read_text().splitlines()
+    del lines[300:320], lines[100]
+    log.write_text("\n".join([head, *lines]))
+    main(["detect", str(log), "--out", str(out)])
+    said = capsys.readouterr().out.splitlines()
+    assert "579 samples, 59.9 s" in said[0]
+    assert said[1] == "21 rows missing in 2 gap(s), up to 2.1 s between rows"
+    steps = np.loadtxt(out, delimiter=",", skiprows=1)
+    np.testing.assert_allclose(steps[:, 0], [float(ln.split(",")[0]) for ln in lines])
+    assert np.isfinite(steps[50:, 1]).all()
 
 
 def test_detect_says_when_the_vehicle_never_moves(tmp_path, capsys):

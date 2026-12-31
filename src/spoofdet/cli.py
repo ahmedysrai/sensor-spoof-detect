@@ -3,7 +3,7 @@
     spoofdet detect log.csv [--out steps.csv]
     spoofdet simulate log.csv [--attack drag-across --size 0.1]
 
-A log has a header row and one row per sample, without gaps:
+A log has a header row and one row per sample:
 
     t_s, east_m, north_m, speed_mps, yaw_rate_radps[, mag_fwd_ut, mag_left_ut]
 
@@ -13,7 +13,8 @@ magnetometer columns are the horizontal body-frame reading, forward and
 left. The rows come at the wheel and gyro rate, which need a value on
 every row. GNSS and magnetometer cells may be empty on rows where that
 sensor had no new reading, so a 1 Hz receiver goes in as is, without
-holding or interpolating its fixes. Other columns are ignored.
+holding or interpolating its fixes. Rows the logger lost can stay lost, up
+to 10 s of them in a row. Other columns are ignored.
 """
 
 import argparse
@@ -54,8 +55,11 @@ DRIFTS = [0.25, 0.25, 0.5, 1.0]
 THRESHOLD_GNSS_HZ = [1.0, 5.0, 10.0]
 THRESHOLDS = [13.5, 17.0, 18.25]
 # largest departure of one step from the median step, as a fraction: lets
-# jittery stamps through (uneven_steps.py) and stops at a dropped row
+# jittery stamps through (uneven_steps.py); a longer step means missing rows
 MAX_STEP_ERROR = 0.5
+# longest gap bridged. A choice: false alarms stay down with 20 s gaps too, but
+# whatever the fixes did in the gap is unseen
+MAX_GAP_S = 10.0
 
 
 def split_header(lines):
@@ -85,8 +89,9 @@ def read_log(path):
     fewer cells than the header, a non-numeric cell, an empty cell in a
     column that needs a value on every row (time, speed, yaw rate), a fix
     or magnetometer reading with only one of its two cells filled, no GNSS
-    fixes at all, or sample times that are not evenly spaced (within 50 %
-    of the median step). Empty GNSS and magnetometer cells stay NaN.
+    fixes at all, or sample times that fill_gaps cannot use. Empty GNSS and
+    magnetometer cells stay NaN. The rows fill_gaps puts in are True in the
+    "filled" column.
     """
     # utf-8-sig: spreadsheets put a byte order mark before the first name
     with open(path, encoding="utf-8-sig") as f:
@@ -134,17 +139,46 @@ def read_log(path):
         raise ValueError(f"{path}: no GNSS fixes")
     if len(log["t_s"]) < 2:
         raise ValueError(f"{path}: need more than one sample")
-    steps = np.diff(log["t_s"])
+    return fill_gaps(path, log)
+
+
+def fill_gaps(path, log):
+    """`log` with the missing rows put back, marked True in a "filled" column.
+
+    A step of more than 1.5 median steps is a gap. Its rows get evenly
+    spaced times and a yaw rate and speed on the line between the readings
+    on either side, no fix and no magnetometer reading. Raises ValueError
+    for a step under half the median or a gap over MAX_GAP_S.
+    """
+    t_s = log["t_s"]
+    steps = np.diff(t_s)
     # median here: a gap would stretch the mean that sample_step_s takes
     dt_s = float(np.median(steps))
-    worst = np.argmax(np.abs(steps - dt_s))
-    if dt_s <= 0 or abs(steps[worst] - dt_s) > MAX_STEP_ERROR * dt_s:
+    short = np.argmin(steps)
+    if dt_s <= 0 or steps[short] < (1.0 - MAX_STEP_ERROR) * dt_s:
         raise ValueError(
-            f"{path}: sample step {steps[worst]:.4g} s at t = "
-            f"{log['t_s'][worst]:.4g} s, median step {dt_s:.4g} s; "
-            "a row is missing or its time is wrong"
+            f"{path}: sample step {steps[short]:.4g} s at t = {t_s[short]:.4g} s, "
+            f"median step {dt_s:.4g} s; its time is wrong or a row is there twice"
         )
-    return log
+    long = np.argmax(steps)
+    if steps[long] > max(MAX_GAP_S, (1.0 + MAX_STEP_ERROR) * dt_s):
+        raise ValueError(
+            f"{path}: no rows for {steps[long]:.4g} s after t = {t_s[long]:.4g} s, "
+            f"over the {MAX_GAP_S:g} s that detect can bridge; split the log there"
+        )
+    gap = steps > (1.0 + MAX_STEP_ERROR) * dt_s
+    n_steps = np.where(gap, np.round(steps / dt_s), 1).astype(int)
+    row = np.r_[0, np.cumsum(n_steps)]  # where each row of the file goes
+    rows = np.arange(row[-1] + 1)
+    out = {"filled": np.ones(len(rows), dtype=bool)}
+    out["filled"][row] = False
+    for name, col in log.items():
+        if name in ("t_s", "speed_mps", "yaw_rate_radps"):
+            out[name] = np.interp(rows, row, col)
+        else:
+            out[name] = np.full(len(rows), np.nan)
+            out[name][row] = col
+    return out
 
 
 def sample_step_s(log):
@@ -233,6 +267,8 @@ def start_rows(log, args):
     step = max(1, round(1.0 / dt_s))
     for k in range(k_fix + k_move, len(fixes_m) - n_init, step):
         rows = slice(k, k + n_init)
+        if log["filled"][k + n_init - 1]:  # the filter starts from this speed
+            continue
         speed, yaw_rate = log["speed_mps"][rows], log["yaw_rate_radps"][rows]
         try:
             _, _, psi_var, _ = fit_start_heading(
@@ -260,6 +296,34 @@ def column_drifts(args, n_cols):
     return drift
 
 
+def gap_noise(log, args):
+    """Acceleration and yaw rate sd per row for the filter's prediction.
+
+    Rows of the log have `--accel-std` and `--gyro-std`. Over a gap the
+    vehicle may brake or turn all the way through, so the m filled rows get
+    sqrt(m) times the acceleration sd, which adds up to m rows of steady
+    braking. The turn that a line between the yaw rates on either side
+    misses depends on how the vehicle steers. It is measured on the log
+    itself, as the rms of what the same line would have missed across every
+    m rows that are there.
+    """
+    n = len(log["t_s"])
+    accel_std, gyro_std = np.full(n, args.accel_std), np.full(n, args.gyro_std)
+    filled, rate = log["filled"], log["yaw_rate_radps"]
+    edges = np.flatnonzero(np.diff(np.r_[False, filled, False].astype(int)))
+    starts, ends = edges[::2], edges[1::2]
+    for m in np.unique(ends - starts):
+        there = np.convolve(filled, np.ones(m + 2), "valid") < 0.5
+        turn = np.convolve(rate, np.r_[-m / 2, np.ones(m), -m / 2], "valid")
+        if not there.any():
+            raise ValueError(f"too many missing rows, never {m + 2} in a row without")
+        missed = np.sqrt(np.mean(turn[there] ** 2) / m)
+        for k in starts[ends - starts == m]:
+            accel_std[k : k + m] *= np.sqrt(m)
+            gyro_std[k : k + m] = np.hypot(args.gyro_std, missed)
+    return accel_std, gyro_std
+
+
 def cusum_threshold(log, args):
     """`--threshold`, or the one for the log's GNSS rate: THRESHOLDS,
     interpolated on log(rate) and held constant outside 1 to 10 Hz."""
@@ -279,6 +343,7 @@ def detect(log, args):
     """
     dt_s = sample_step_s(log)
     _, k_start, n_init = start_rows(log, args)
+    accel_std, gyro_std = gap_noise(log, args)
     log = {name: col[k_start:] for name, col in log.items()}
     t_s = log["t_s"]
     if len(t_s) <= n_init:
@@ -311,15 +376,18 @@ def detect(log, args):
             "--hard-iron-hold-s needs the magnetometer columns and "
             "--hard-iron-std-ut above 0"
         )
+    # the start fit dead-reckons over a gap, the filter takes no speed from it
+    speed_mps = log["speed_mps"].copy()
+    speed_mps[n_init:][log["filled"][n_init:]] = np.nan
     _, nis_vals, nu_track = run_gnss_odo_gyro_filter(
         np.column_stack([log["east_m"], log["north_m"]]),
-        log["speed_mps"],
+        speed_mps,
         log["yaw_rate_radps"],
         step_lengths(log, args),
-        args.accel_std,
+        accel_std[k_start:],
         args.gnss_std,
         args.speed_std,
-        args.gyro_std,
+        gyro_std[k_start:],
         n_init=n_init,
         **kwargs,
     )
@@ -342,8 +410,9 @@ def cmd_detect(args):
         return 2
     t_s = log["t_s"]
     names = INNOVATION_NAMES[: nu_track.shape[1]]
+    there = ~log["filled"]
     if args.out:
-        cols = np.column_stack([t_s, nis_vals, nu_track, alarms.any(axis=1)])
+        cols = np.column_stack([t_s, nis_vals, nu_track, alarms.any(axis=1)])[there]
         header = ",".join(["t_s", "nis"] + [f"nu_{c}" for c in names] + ["alarm"])
         # 6 digits would write every Unix time in a log as the same number
         fmt = ["%.15g"] + ["%.6g"] * (cols.shape[1] - 1)
@@ -356,9 +425,16 @@ def cmd_detect(args):
         ", magnetometer" if MAG[0] in log else ""
     )
     print(
-        f"{args.log}: {len(t_s)} samples, {t_s[-1] - t_s[0]:.1f} s, {sensors}; "
+        f"{args.log}: {there.sum()} samples, {t_s[-1] - t_s[0]:.1f} s, {sensors}; "
         f"threshold {cusum_threshold(log, args):.4g}"
     )
+    if not there.all():
+        steps_s = np.diff(t_s[there])
+        n_gaps = np.count_nonzero(np.diff(np.flatnonzero(there)) > 1)
+        print(
+            f"{len(t_s) - there.sum()} rows missing in {n_gaps} gap(s), "
+            f"up to {steps_s.max():.3g} s between rows"
+        )
     k_fix, k_start, _ = start_rows(log, args)
     if k_start:
         why = "no GNSS fix in the first row"
@@ -466,9 +542,10 @@ def build_parser():
         "detect",
         help="flag spoofed intervals in a CSV log",
         description="Columns: t_s, east_m, north_m, speed_mps, yaw_rate_radps, "
-        "and optionally mag_fwd_ut, mag_left_ut. One row per sample, without "
-        "gaps; GNSS and magnetometer cells may be empty on rows without a new "
-        "reading. Exit status 0 with no alarms, 1 with alarms, 2 on a bad log.",
+        "and optionally mag_fwd_ut, mag_left_ut. One row per sample; up to 10 s of "
+        "rows may be missing, and GNSS and magnetometer cells may be empty on "
+        "rows without a new reading. Exit status 0 with no alarms, 1 with "
+        "alarms, 2 on a bad log.",
     )
     d.add_argument("log", help="CSV log with a header row")
     d.add_argument("--out", help="write per-step NIS, innovations and alarms here")

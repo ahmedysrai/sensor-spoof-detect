@@ -281,7 +281,9 @@ def run_gnss_odo_gyro_filter(
     happens when the vehicle barely moves in the start window.
 
     `dt_s` is one step for the whole run, or an array (n,) with the time from
-    sample k - 1 to sample k at k; its first entry is not used.
+    sample k - 1 to sample k at k; its first entry is not used. The two
+    process noise sds, `accel_std_mps2` and `gyro_std_radps`, take one value
+    or an array the same way.
 
     Returns the state track, the NIS per step and the innovations in the
     track frame, (n, 3): position along and across the predicted heading
@@ -351,6 +353,8 @@ def run_gnss_odo_gyro_filter(
     n = len(fixes_m)
     k0 = n_init - 1
     dt_s = np.broadcast_to(dt_s, n)
+    accel_std_mps2 = np.broadcast_to(accel_std_mps2, n)
+    gyro_std_radps = np.broadcast_to(gyro_std_radps, n)
     t_s = np.cumsum(dt_s) - dt_s[0]
     gm = gnss_corr_std_m is not None
     if gm and gnss_corr_time_s is None:
@@ -433,8 +437,8 @@ def run_gnss_odo_gyro_filter(
             P,
             yaw_rate_radps[k],
             dt_s[k],
-            accel_std_mps2,
-            gyro_std_radps,
+            accel_std_mps2[k],
+            gyro_std_radps[k],
             bias_rw_radps,
             has_bias=bias_std_radps is not None,
         )
