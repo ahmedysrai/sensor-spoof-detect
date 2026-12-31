@@ -179,6 +179,22 @@ def wheel_slip(rng, traj, per_min, duration_s=2.0, slip=0.2):
     return np.where(on, slip * np.linalg.norm(traj.vel_mps, axis=1), 0.0)
 
 
+def missing_rows(rng, t_s, per_min, gap_s=1.0):
+    """Rows a logger lost, (n,) bool.
+
+    Gaps start at random (a Poisson process, `per_min` a minute on average)
+    and take every row in the next `gap_s`, so 0.1 s at 10 Hz is one row.
+    Gaps that overlap merge. The first row is always kept. The rate and
+    length are assumptions.
+    """
+    lost = np.zeros(len(t_s), dtype=bool)
+    n_gaps = rng.poisson(per_min * (t_s[-1] - t_s[0]) / 60.0)
+    for t0 in rng.uniform(t_s[0], t_s[-1], size=n_gaps):
+        lost |= (t_s >= t0) & (t_s < t0 + gap_s)
+    lost[0] = False
+    return lost
+
+
 def gyro_yaw_rate(rng, traj, gyro_std_radps=5.5e-4, bias_radps=0.0):
     """Gyro yaw rate per sample, (n,) in rad/s, counterclockwise positive.
 

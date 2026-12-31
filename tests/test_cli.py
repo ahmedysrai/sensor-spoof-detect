@@ -384,6 +384,20 @@ def test_simulate_refuses_jitter_that_can_reorder_samples(tmp_path, capsys):
     assert "out of order" in capsys.readouterr().err
 
 
+def test_simulate_gaps_only_take_rows_out(tmp_path):
+    full, gaps = tmp_path / "full.csv", tmp_path / "gaps.csv"
+    common = ["--duration-s", "300", "--slip-per-min", "1"]
+    main(["simulate", str(full), *common])
+    main(["simulate", str(gaps), *common, "--gaps-per-min", "2", "--gap-s", "0.5"])
+    full, gaps = full.read_text().splitlines(), gaps.read_text().splitlines()
+    assert set(gaps) < set(full)
+    assert gaps[:2] == full[:2]
+    lost = [ln not in set(gaps) for ln in full]
+    # every stretch is 5 rows, or more where two overlap or 1 to 4 at the end
+    runs = [len(r) for r in re.findall("1+", "".join("01"[b] for b in lost))]
+    assert 4 <= len(runs) <= 18 and min(runs[:-1]) == 5
+
+
 def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys):
     assert main(["simulate", str(tmp_path / "a.csv"), "--gnss-hz", "3"]) == 2
     assert "does not divide" in capsys.readouterr().err

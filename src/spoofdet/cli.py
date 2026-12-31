@@ -37,6 +37,7 @@ from spoofdet.sim import (
     gyro_yaw_rate,
     jitter_times,
     magnetometer,
+    missing_rows,
     simulate_trajectory,
     start_parked,
     wheel_slip,
@@ -407,7 +408,7 @@ def cmd_simulate(args):
     yaw_rate = gyro_yaw_rate(rng, traj, bias_radps=np.deg2rad(args.gyro_offset_dps))
     if not args.no_mag:
         mag = magnetometer(rng, traj, offset_ut=(args.hard_iron_ut, 0.0))
-    # these two are drawn last, so the other sensors match a log without them
+    # from here on drawn last, so the other sensors match a log without them
     if args.gnss_corr_std > 0:
         z += gnss_correlated_error(
             rng, traj.t_s, args.gnss_corr_std, args.gnss_corr_time_s
@@ -429,6 +430,8 @@ def cmd_simulate(args):
         cols += [mag[:, 0], mag[:, 1]]
         names += MAG
     rows = np.column_stack(cols)
+    if args.gaps_per_min > 0:
+        rows = rows[~missing_rows(rng, traj.t_s, args.gaps_per_min, args.gap_s)]
     with open(args.log, "w") as f:
         f.write(",".join(names) + "\n")
         # empty cell, not "nan", for a row without a fix
@@ -753,6 +756,21 @@ def build_parser():
         metavar="F",
         help="fraction the wheels read fast during an episode, negative "
         "for a skid (default 0.2)",
+    )
+    s.add_argument(
+        "--gaps-per-min",
+        type=non_negative,
+        default=0.0,
+        metavar="N",
+        help="stretches of missing rows a minute on average, at random times "
+        "(default 0)",
+    )
+    s.add_argument(
+        "--gap-s",
+        type=positive,
+        default=1.0,
+        metavar="S",
+        help="length of one such stretch in s (default 1)",
     )
     s.add_argument("--no-mag", action="store_true", help="leave out the magnetometer")
     s.set_defaults(func=cmd_simulate)
