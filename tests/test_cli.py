@@ -471,6 +471,22 @@ def test_simulate_refuses_jitter_that_can_reorder_samples(tmp_path, capsys):
     assert "out of order" in capsys.readouterr().err
 
 
+def test_simulate_keeps_jittered_times_in_long_logs(tmp_path):
+    p = tmp_path / "log.csv"
+    main(["simulate", str(p), "--duration-s", "1100", "--jitter-s", "0.02"])
+    t_s = np.genfromtxt(p, delimiter=",", names=True)["t_s"]
+    off_10ms = np.abs(t_s * 100 - np.round(t_s * 100))
+    # uniform between two 10 ms marks, so 0.25 on average; 0 if rounded
+    assert np.mean(off_10ms[t_s > 1000]) == pytest.approx(0.25, abs=0.03)
+
+
+def test_simulate_exits_2_on_a_length_or_path_it_cannot_write(tmp_path, capsys):
+    assert main(["simulate", str(tmp_path / "a.csv"), "--duration-s", "0.05"]) == 2
+    assert "under two samples" in capsys.readouterr().err
+    assert main(["simulate", str(tmp_path / "no" / "a.csv"), "--duration-s", "5"]) == 2
+    assert "No such file" in capsys.readouterr().err
+
+
 def test_simulate_gaps_only_take_rows_out(tmp_path):
     full, gaps = tmp_path / "full.csv", tmp_path / "gaps.csv"
     common = ["--duration-s", "300", "--slip-per-min", "1"]

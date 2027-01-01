@@ -469,6 +469,12 @@ def cmd_simulate(args):
     rng = np.random.default_rng(args.seed)
     dt_s = 0.1
     n = round(args.duration_s / dt_s)
+    if n < 2:
+        print(
+            f"spoofdet: --duration-s {args.duration_s:g} is under two samples at 10 Hz",
+            file=sys.stderr,
+        )
+        return 2
     if args.jitter_s >= dt_s / 2:
         print(
             f"spoofdet: --jitter-s {args.jitter_s:g} can put samples out of order, "
@@ -520,13 +526,20 @@ def cmd_simulate(args):
     rows = np.column_stack(cols)
     if args.gaps_per_min > 0:
         rows = rows[~missing_rows(rng, traj.t_s, args.gaps_per_min, args.gap_s)]
-    with open(args.log, "w") as f:
-        f.write(",".join(names) + "\n")
-        # empty cell, not "nan", for a row without a fix
-        f.writelines(
-            ",".join("" if np.isnan(v) else f"{v:.6g}" for v in row) + "\n"
-            for row in rows
-        )
+    try:
+        with open(args.log, "w") as f:
+            f.write(",".join(names) + "\n")
+            # 6 digits would round jittered times to 10 ms from 1000 s on;
+            # empty cell, not "nan", for a row without a fix
+            f.writelines(
+                f"{row[0]:.10g},"
+                + ",".join("" if np.isnan(v) else f"{v:.6g}" for v in row[1:])
+                + "\n"
+                for row in rows
+            )
+    except OSError as e:
+        print(f"spoofdet: {e}", file=sys.stderr)
+        return 2
     return 0
 
 
