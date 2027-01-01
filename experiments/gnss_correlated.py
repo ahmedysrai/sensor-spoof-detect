@@ -14,8 +14,9 @@ Noise cases, all at 10 Hz:
   data sheet gives neither.
 
 `spoofdet detect` runs with CUSUM drift 0.5, threshold 10.5, no wheel
-scale state and --gnss-std set to the total sd of the case, so the filter knows the size of the error but
-models it as white. 600 s logs, seeds 0-99, attacks from 60 s.
+scale state, --accel-std 0.2 and --gnss-std set to the total sd of the
+case, so the filter knows the size of the error but models it as white.
+600 s logs, seeds 0-99, attacks from 60 s.
 
     pip install -e .
     python experiments/gnss_correlated.py

@@ -26,8 +26,9 @@ fraction of those runs with an alarm after 300 s and the alarms per
 hour after 300 s.
 
 Data: 0.5 m white plus 2.06 m Gauss-Markov GNSS error at 60 s, filter
-told the same, 10 Hz, 600 s, no wheel scale state, detect defaults otherwise. Clean rate on
-test seeds 0-99, attacks and steps on seeds 0-99.
+told the same, 10 Hz, 600 s, no wheel scale state, acceleration sd
+0.2 m/s^2, detect defaults otherwise. Clean rate on test seeds 0-99,
+attacks and steps on seeds 0-99.
 
     pip install -e .
     python experiments/hard_iron_hold_gm.py

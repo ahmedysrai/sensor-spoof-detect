@@ -10,8 +10,8 @@ figure) at a correlation time of 10, 60 or 300 s, 10 Hz. The filter's
 correlation time is either the true one or 60 s whatever the data, to
 see what a wrong guess costs. White 2.12 m data with the white filter is
 the reference row (as in gnss_correlated.py). CUSUM drift 0.5, threshold
-10.5, no wheel scale state, detect defaults otherwise. 600 s logs, seeds
-0-99, attacks from 60 s.
+10.5, no wheel scale state, --accel-std 0.2, detect defaults otherwise.
+600 s logs, seeds 0-99, attacks from 60 s.
 
     pip install -e .
     python experiments/gnss_error_states.py

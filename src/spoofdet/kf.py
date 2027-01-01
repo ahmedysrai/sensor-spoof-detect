@@ -412,7 +412,6 @@ def run_gnss_odo_gyro_filter(
         P[3, i_ws] = P[i_ws, 3] = -x[3] * wheel_scale_std**2
     if hard_iron_hold_s is not None and not hard_iron:
         raise ValueError("hard_iron_hold_s needs the hard-iron offset states")
-    # half a step early, so rounding in t_s does not move the hold by a sample
     hold_s = np.inf if hard_iron_hold_s is None else hard_iron_hold_s
 
     m = len(x)
@@ -475,6 +474,7 @@ def run_gnss_odo_gyro_filter(
         S_track = T @ (H @ P @ H.T + R) @ T.T
         nu_track[k] = np.where(have, T @ nu / np.sqrt(np.diag(S_track)), np.nan)
         if have.any():
+            # half a step early, so rounding in t_s does not move it by a sample
             held = slice(i_hi, i_hi + 2) if t_s[k] >= hold_s - 0.5 * dt_s[k] else None
             x, P, nis_vals[k] = _update(
                 x, P, nu[have], H[have], R[np.ix_(have, have)], held

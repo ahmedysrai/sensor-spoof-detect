@@ -140,9 +140,13 @@ than a real vehicle would be.
   "GNSS error that wanders".
 - The filter is told the exact noise model the generator used, for every
   sensor, apart from the deliberate mismatches below.
-- The trajectory is a smooth random walk in velocity at about 2 m/s. It
-  never reverses and mostly heads east-north-east. It is planar and level,
-  and the vehicle never slips sideways. With `--parked-s` it stands still
+- The trajectory is a random walk in velocity from (2.0, 0.5) m/s. Over
+  100 runs of 600 s the speed has a median of 2.3 m/s, 0.9 to 4.3 m/s from
+  the 5th to the 95th percentile, and the vehicle is within 45 deg of its
+  first direction 82 % of the time. It always moves the way it points, so
+  there is no reversing, and a walk that passes close to zero speed swings
+  round faster than a vehicle could: one run in ten turns faster than
+  1.2 rad/s somewhere. It is planar and level, and never slips sideways. With `--parked-s` it stands still
   first and pulls away at 0.5 m/s^2 (assumed), and with `--stops-per-min`
   it stops at random times on the way, 10 s each (assumed).
 - Wheel speed has white noise of 0.05 m/s (assumed) and no slip or
@@ -333,8 +337,9 @@ clean logs and 100 attacked ones per cell, delays in s):
 | 1 Hz | 3 s | 0.43 | 0.63, 122 | 0.49, 142 | 0.74, 5.0 |
 
 A lost row costs nothing. A longer gap costs detection, probably because
-after it the filter takes the vehicle's place from the fixes again, and whatever the pull
-had built up by then goes with it. Gaps over 10 s are refused.
+after it the filter takes the vehicle's place from the fixes again, and
+whatever the pull had built up by then goes with it. Gaps over 10 s are
+refused.
 
 ### What detect runs by default
 
