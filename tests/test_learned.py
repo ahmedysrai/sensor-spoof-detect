@@ -47,6 +47,16 @@ def test_logistic_fit_recovers_the_generating_weights(rng):
     np.testing.assert_allclose(model.logit(X), log_odds, atol=0.3)
 
 
+def test_logistic_penalty_leaves_the_intercept_alone(rng):
+    # with a free intercept the fitted probabilities average to the share of
+    # ones, whatever the penalty on the weights
+    X = rng.normal(size=(2000, 2))
+    y = X[:, 0] + rng.normal(size=2000) > 2.0
+    model = fit_logistic(X, y, l2=10.0)
+    p = 1.0 / (1.0 + np.exp(-model.logit(X)))
+    assert np.mean(p) == pytest.approx(np.mean(y), rel=1e-6)
+
+
 def test_logistic_fit_stays_finite_on_separable_classes():
     X = np.r_[-1.0 - np.arange(5.0), 1.0 + np.arange(5.0)][:, None]
     y = np.r_[np.zeros(5), np.ones(5)]

@@ -9,6 +9,7 @@ from spoofdet.kf import (
     run_gnss_filter,
     run_gnss_odo_filter,
     run_gnss_odo_gyro_filter,
+    unicycle_predict,
 )
 from spoofdet.nis import nis_threshold
 from spoofdet.sim import (
@@ -297,6 +298,17 @@ def test_start_fit_heading_is_off_by_half_the_window_offset():
         fixes, np.full(n, speed), np.full(n, b), DT_S, GNSS_STD
     )
     assert psi_end - psi == pytest.approx(b * (n - 1) * DT_S / 2, rel=0.05)
+
+
+def test_gyro_offset_walk_does_not_depend_on_the_step_length():
+    def offset_var_after_1_s(n_steps):
+        x, P = np.array([0.0, 0.0, 0.3, 2.0, 0.0]), np.zeros((5, 5))
+        for _ in range(n_steps):
+            x, P = unicycle_predict(x, P, 0.0, 1.0 / n_steps, 0.0, 0.0, 1e-3)
+        return P[4, 4]
+
+    assert offset_var_after_1_s(10) == pytest.approx(1e-6)
+    assert offset_var_after_1_s(100) == pytest.approx(1e-6)
 
 
 def test_offset_state_learns_a_one_degree_per_second_offset(rng):
@@ -755,6 +767,17 @@ def test_wheel_scale_state_learns_a_wrong_wheel_radius():
     assert np.mean(y_plain[late, 0]) < -0.5
     np.testing.assert_allclose(np.mean(y[late], axis=0), 0.0, atol=0.1)
     assert np.mean(nis_vals[late]) == pytest.approx(3.0, abs=0.15)
+
+
+def test_wheel_scale_prior_leaves_the_first_speed_innovation_alone():
+    # the start speed is a wheel reading, so whatever the scale is, it is in
+    # both that and the next reading
+    runs = [
+        _radius_error_run(np.random.default_rng(3), 60, 0.02, **kw)[2]
+        for kw in ({}, {"wheel_scale_std": 0.05})
+    ]
+    first = np.flatnonzero(np.isfinite(runs[0][:, 2]))[0]
+    assert runs[1][first, 2] == pytest.approx(runs[0][first, 2], rel=1e-9)
 
 
 def test_wheel_scale_state_sits_after_the_gnss_error_states():
