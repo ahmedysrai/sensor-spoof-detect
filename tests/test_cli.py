@@ -128,6 +128,17 @@ def test_detect_out_has_one_row_per_sample(tmp_path):
     assert np.isnan(steps[:50, 1]).all() and np.isfinite(steps[50:, 1]).all()
 
 
+def test_detect_exits_2_when_out_cannot_be_written(tmp_path, capsys):
+    log = tmp_path / "log.csv"
+    main(["simulate", str(log), "--duration-s", "30"])
+    before = log.read_text()
+    assert main(["detect", str(log), "--out", str(tmp_path / "no" / "o.csv")]) == 2
+    assert "No such file" in capsys.readouterr().err
+    assert main(["detect", str(log), "--out", str(log)]) == 2
+    assert "overwrite the log" in capsys.readouterr().err
+    assert log.read_text() == before
+
+
 def test_detect_out_keeps_unix_times_apart(tmp_path):
     log, out = tmp_path / "log.csv", tmp_path / "steps.csv"
     main(["simulate", str(log), "--duration-s", "30"])

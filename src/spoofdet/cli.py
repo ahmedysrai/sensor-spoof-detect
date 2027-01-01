@@ -18,6 +18,7 @@ to 10 s of them in a row. Other columns are ignored.
 """
 
 import argparse
+import os
 import sys
 
 import numpy as np
@@ -401,22 +402,33 @@ def detect(log, args):
     return nis_vals, nu_track, alarms
 
 
+def write_steps(path, log, nis_vals, nu_track, alarms):
+    """Write `detect --out`: one line per row of the log, filled rows left out."""
+    names = INNOVATION_NAMES[: nu_track.shape[1]]
+    cols = np.column_stack([log["t_s"], nis_vals, nu_track, alarms.any(axis=1)])
+    header = ",".join(["t_s", "nis"] + [f"nu_{c}" for c in names] + ["alarm"])
+    # 6 digits would write every Unix time in a log as the same number
+    fmt = ["%.15g"] + ["%.6g"] * (cols.shape[1] - 1)
+    cols = cols[~log["filled"]]
+    np.savetxt(path, cols, delimiter=",", header=header, comments="", fmt=fmt)
+
+
 def cmd_detect(args):
+    # an uncaught error would exit with 1, which means alarms
     try:
         log = read_log(args.log)
+        out_exists = args.out and os.path.exists(args.out)
+        if out_exists and os.path.samefile(args.log, args.out):
+            raise ValueError(f"--out {args.out} would overwrite the log")
         nis_vals, nu_track, alarms = detect(log, args)
+        if args.out:
+            write_steps(args.out, log, nis_vals, nu_track, alarms)
     except (OSError, ValueError) as e:
         print(f"spoofdet: {e}", file=sys.stderr)
         return 2
     t_s = log["t_s"]
     names = INNOVATION_NAMES[: nu_track.shape[1]]
     there = ~log["filled"]
-    if args.out:
-        cols = np.column_stack([t_s, nis_vals, nu_track, alarms.any(axis=1)])[there]
-        header = ",".join(["t_s", "nis"] + [f"nu_{c}" for c in names] + ["alarm"])
-        # 6 digits would write every Unix time in a log as the same number
-        fmt = ["%.15g"] + ["%.6g"] * (cols.shape[1] - 1)
-        np.savetxt(args.out, cols, delimiter=",", header=header, comments="", fmt=fmt)
 
     any_alarm = alarms.any(axis=1)
     intervals = alarm_intervals(t_s, any_alarm, args.merge_gap_s)
