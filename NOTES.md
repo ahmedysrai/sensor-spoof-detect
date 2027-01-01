@@ -1857,3 +1857,34 @@ about 2850 without, so the noise is not only there for the white rate.
 The 10 s limit is a choice. In another scratch run, 10 and 20 s gaps once a
 minute gave no more false alarms than 5 s ones, except one 20 s log refused
 for never having enough rows in a stretch to measure the turns on.
+
+## 2027-01-01
+
+Check of the whole repo before 1.0. The command line first:
+
+- `detect --out` to a path that cannot be written ended in a traceback, and
+  Python exits with 1 for that, the status that means alarms. Now 2. With
+  `--out` set to the log itself it replaced the log with the output; refused
+  now.
+- `simulate` wrote times with 6 digits, so from 1000 s on a `--jitter-s` log
+  had its stamps rounded to 10 ms. Eight clean 2 h logs with 20 ms jitter:
+  39 alarms with the rounding, 8 without. uneven_steps.py was not hit, its
+  logs are 600 s.
+
+Then 16 lines of the package broken on purpose, one at a time. Three went
+unnoticed by the tests: the step length in the gyro offset walk, the sign of
+the start correlation between speed and wheel scale, and the penalty left off
+the intercept in the logistic fit. Each has a test now.
+
+Reran 13 scripts from a fresh clone: the nine single-core ones, which had not
+been run since the filter got its later states, then detector_table,
+lidar_alarms, lidar_residuals and wheel_slip. All the numbers are the same as
+in the entries above, and the figure comes out byte for byte. Not rerun: the
+rest of the December scripts.
+
+The one claim that did not hold was about the simulated drives, "about 2 m/s"
+and smooth. 100 runs of 600 s: speed median 2.3 m/s, 5 to 95 % 0.9 to 4.3,
+slower than 0.2 m/s somewhere in 7 runs. Near zero speed the heading, taken
+from the velocity, can swing round within a step: peak yaw rate 0.4 rad/s in
+the median run, over 1.2 in one of ten, 30 in the worst. HOW_IT_WORKS.md has
+the spread now. I left the generator alone, since every result uses it.

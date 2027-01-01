@@ -141,7 +141,7 @@ and the script behind every number, with run times.
 ```
 src/spoofdet/   simulator, attacks, filters, detectors, LiDAR check, CLI
 experiments/    one script per result
-tests/          pytest, about 15 s (pip install -e ".[dev]")
+tests/          pytest, about 20 s (pip install -e ".[dev]")
 NOTES.md        dated log of what was tried, including what didn't work
 ```
 

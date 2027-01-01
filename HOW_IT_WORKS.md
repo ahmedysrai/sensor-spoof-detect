@@ -207,7 +207,7 @@ $\arctan(\text{rate} / \text{speed})$ to the true one. After about a
 minute the lean is a tenth of what it was. A free gyro offset makes that
 turn cheaper still. A magnetometer that can be trusted stops it, and an
 unknown hard-iron offset lets it back in: under a 0.05 m/s drag the
-forward offset estimate ends 0.42 uT low.
+forward offset estimate ends 0.41 uT low (`hard_iron_hold.py`).
 
 I tried three ways around the hard-iron cost. Raising the magnetometer sd
 to cover the offset leaves 769 false alarms an hour, because the error is
