@@ -364,6 +364,15 @@ def test_magnetometer_facing_north_reads_the_field_straight_ahead(rng):
     np.testing.assert_allclose(m, [[FIELD_UT, 0.0]] * 3, atol=1e-9)
 
 
+def test_east_declination_puts_the_field_right_of_a_vehicle_facing_north(rng):
+    traj = simulate_trajectory(rng, 3, DT_S, 0.0, vel0_mps=(0.0, 1.0))
+    decl = np.deg2rad(10.0)
+    m = magnetometer(rng, traj, FIELD_UT, 0.0, declination_rad=decl)
+    right = -FIELD_UT * np.sin(decl)
+    np.testing.assert_allclose(m, [[FIELD_UT * np.cos(decl), right]] * 3, atol=1e-9)
+    np.testing.assert_allclose(mag_heading(m, decl), np.pi / 2, atol=1e-9)
+
+
 def test_noise_free_magnetometer_heading_is_the_direction_of_travel(rng):
     traj = simulate_trajectory(rng, 2000, DT_S, 1.0)
     psi = mag_heading(magnetometer(rng, traj, FIELD_UT, 0.0))

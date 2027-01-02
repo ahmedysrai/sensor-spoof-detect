@@ -146,9 +146,10 @@ than a real vehicle would be.
   first direction 82 % of the time. It always moves the way it points, so
   there is no reversing, and a walk that passes close to zero speed swings
   round faster than a vehicle could: one run in ten turns faster than
-  1.2 rad/s somewhere. It is planar and level, and never slips sideways. With `--parked-s` it stands still
-  first and pulls away at 0.5 m/s^2 (assumed), and with `--stops-per-min`
-  it stops at random times on the way, 10 s each (assumed).
+  1.2 rad/s somewhere. It is planar and level, and never slips sideways.
+  With `--parked-s` it stands still first and pulls away at 0.5 m/s^2
+  (assumed), and with `--stops-per-min` it stops at random times on the
+  way, 10 s each (assumed).
 - Wheel speed has white noise of 0.05 m/s (assumed) and no slip or
   wheel-radius scale error, except under "Wheel radius and slip".
 - Gyro noise is the Bosch BMI088 noise density, 0.014 deg/s/sqrt(Hz)
@@ -161,9 +162,9 @@ than a real vehicle would be.
 - The magnetometer noise is the Bosch BMM150 regular preset, 0.6 uT rms
   per axis at 10 Hz (datasheet BST-BMM150-DS001-05 rev. 1.4, page 8).
   The horizontal field of 25 uT is assumed (it is site dependent), the
-  field points north with no declination, and there is no tilt, no soft
-  iron and no disturbance from motors or currents. Hard iron appears only
-  in the cases that test it.
+  field points north with no declination except under "Declination", and
+  there is no tilt, no soft iron and no disturbance from motors or
+  currents. Hard iron appears only in the cases that test it.
 - LiDAR scans follow the RPLIDAR A1M8 range limits with an assumed noise of
   1 % of range, independent per beam, in a closed 20 x 15 m room whose map
   is exact.
@@ -426,6 +427,30 @@ constant speed, it was found on 2 runs of 20.
 Slip has no such fix here. It shows on the speed column while it lasts and
 then on the along column as the carried position is pulled back.
 
+### Declination
+
+The magnetometer gives the heading from magnetic north, and the fixes are
+in a frame that has true or grid north. Until the filter is told the angle
+between the two, its heading has two sources that disagree by that angle
+all the time. Alarms an hour on clean logs (`declination.py`, 16.7 h per
+row, 10 Hz):
+
+| angle not accounted for | along | across | heading |
+|---|---|---|---|
+| none | 0.7 | 0.5 | 0.0 |
+| 1 deg | 0.8 | 9.2 | 0.0 |
+| 2 deg | 1.6 | 29.0 | 0.2 |
+| 5 deg | 7.4 | 105.7 | 2.9 |
+| 10 deg | 24.3 | 259.1 | 18.2 |
+
+It looks like a sideways drag because it is the same disagreement: a
+0.05 m/s drag at 2.3 m/s turns the track by 1.2 deg. The hard-iron states
+cannot take it up for good, since an offset fixed to the vehicle gives a
+heading error that changes as it turns and this one does not.
+`--declination-deg` takes the angle off every reading. With it, a 20 deg
+log is back to 0.6 and 0.7. A magnetometer mounted at an angle does the
+same thing and goes in the same option.
+
 ### LiDAR scans against the map
 
 `lidar.py` casts a 2D scan against a map of straight walls. Compared beam
@@ -539,3 +564,4 @@ entry with the full table.
 | `stop_and_go.py` | 9 min | 2026-12-30 |
 | `uneven_steps.py` | 6 min | 2026-12-30 |
 | `missing_rows.py` | 9 min | 2026-12-31 |
+| `declination.py` | 2.5 min | 2027-01-02 |

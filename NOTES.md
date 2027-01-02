@@ -1888,3 +1888,33 @@ slower than 0.2 m/s somewhere in 7 runs. Near zero speed the heading, taken
 from the velocity, can swing round within a step: peak yaw rate 0.4 rad/s in
 the median run, over 1.2 in one of ten, 30 in the worst. HOW_IT_WORKS.md has
 the spread now. I left the generator alone, since every result uses it.
+
+## 2027-01-02
+
+Went through the sensor models asking what a log from outside would break.
+The magnetometer points to magnetic north, the fixes do not, and detect had
+no way to be told the angle. HOW_IT_WORKS.md listed "no declination" as an
+assumption of the simulator only, but it was one of the detector too.
+100 clean logs per row, 16.7 h (`python experiments/declination.py`):
+
+```
+declination | told | alarms/h along, across, speed, heading | logs alarmed
+      0 deg |  0 | 0.7, 0.5, 0.0, 0.0 | 0.20
+      1 deg |  0 | 0.8, 9.2, 0.0, 0.0 | 0.28
+      2 deg |  0 | 1.6, 29.0, 0.0, 0.2 | 0.43
+      5 deg |  0 | 7.4, 105.7, 0.0, 2.9 | 0.58
+     10 deg |  0 | 24.3, 259.1, 0.0, 18.2 | 0.81
+     20 deg |  0 | 72.1, 602.4, 0.0, 85.6 | 0.95
+     20 deg | 20 | 0.6, 0.7, 0.0, 0.0 | 0.20
+     20 deg | 19 | 0.8, 9.4, 0.0, 0.0 | 0.28
+```
+
+`--declination-deg` on detect and simulate. Being 1 deg wrong already costs
+9 an hour, so the mounting angle of the magnetometer has to be known that
+well too. Nearly all the alarms are on the across column and few on the
+heading one. My reading: the magnetometer corrects the heading on every row,
+so the heading follows it and the fixes land to one side of the track.
+
+Not tried: estimating the angle as a state. It would be one more place for a
+sideways drag to hide, and the worst one, since a drag at a steady speed is a
+constant angle.

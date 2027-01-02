@@ -63,6 +63,10 @@ matter:
   Raise it for fewer false alarms.
 - `--accel-std` (2.0 m/s^2) should be near the hardest braking of the
   vehicle. Set to 0.2, every stop raises alarms on the speed column.
+- `--declination-deg` is the angle from the log's north axis to magnetic north,
+  east positive, from a field model such as the WMM. It defaults to 0, and
+  each degree it is off costs false alarms: 1 deg gives 10 an hour, 5 deg
+  about 120 (`python experiments/declination.py`).
 - `--fixed-step` is for loggers that stamp evenly sampled data late or
   roughly. By default uneven stamps are taken as the true sample times; if
   they are not, 20 ms of error at 10 Hz gives 56 false alarms an hour.

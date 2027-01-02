@@ -221,12 +221,20 @@ def gyro_yaw_rate(rng, traj, gyro_std_radps=5.5e-4, bias_radps=0.0):
     return rate + bias_radps + rng.normal(0.0, gyro_std_radps, size=rate.shape)
 
 
-def magnetometer(rng, traj, field_ut=25.0, noise_ut=0.6, offset_ut=(0.0, 0.0)):
+def magnetometer(
+    rng,
+    traj,
+    field_ut=25.0,
+    noise_ut=0.6,
+    offset_ut=(0.0, 0.0),
+    declination_rad=0.0,
+):
     """Horizontal magnetometer reading per sample, (n, 2) in uT, body frame.
 
     Columns are forward and left. The vehicle is level and the field points
-    north in ENU (magnetic declination zero), so a vehicle heading psi from
-    east reads field * [sin(psi), cos(psi)]. `field_ut` is the horizontal
+    `declination_rad` clockwise (east) of the ENU north axis, so a vehicle
+    heading psi from east reads field * [sin(psi + declination),
+    cos(psi + declination)]. `field_ut` is the horizontal
     component of the Earth's field at the site, 25 uT assumed here; it is
     site dependent, read it from a field model such as the WMM.
 
@@ -238,7 +246,7 @@ def magnetometer(rng, traj, field_ut=25.0, noise_ut=0.6, offset_ut=(0.0, 0.0)):
     Bosch's eCompass calibration. Soft iron (a scale and cross-axis error)
     is not modelled.
     """
-    psi = np.arctan2(traj.vel_mps[:, 1], traj.vel_mps[:, 0])
+    psi = np.arctan2(traj.vel_mps[:, 1], traj.vel_mps[:, 0]) + declination_rad
     m = field_ut * np.column_stack([np.sin(psi), np.cos(psi)])
     m += np.asarray(offset_ut, dtype=float)
     return m + rng.normal(0.0, noise_ut, size=m.shape)

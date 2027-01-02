@@ -363,7 +363,7 @@ def detect(log, args):
         kwargs["bias_rw_radps"] = args.gyro_offset_walk
     if MAG[0] in log:
         mag_ut = np.column_stack([log[MAG[0]], log[MAG[1]]])
-        kwargs["mag_psi_rad"] = mag_heading(mag_ut)
+        kwargs["mag_psi_rad"] = mag_heading(mag_ut, np.deg2rad(args.declination_deg))
         kwargs["mag_std_rad"] = args.mag_noise_ut / args.field_ut
         if args.hard_iron_std_ut > 0:
             kwargs["hard_iron_std_ut"] = args.hard_iron_std_ut
@@ -501,7 +501,12 @@ def cmd_simulate(args):
     speed = wheel_speed(rng, traj, scale_error=args.wheel_scale_error)
     yaw_rate = gyro_yaw_rate(rng, traj, bias_radps=np.deg2rad(args.gyro_offset_dps))
     if not args.no_mag:
-        mag = magnetometer(rng, traj, offset_ut=(args.hard_iron_ut, 0.0))
+        mag = magnetometer(
+            rng,
+            traj,
+            offset_ut=(args.hard_iron_ut, 0.0),
+            declination_rad=np.deg2rad(args.declination_deg),
+        )
     # from here on drawn last, so the other sensors match a log without them
     if args.gnss_corr_std > 0:
         z += gnss_correlated_error(
@@ -554,6 +559,13 @@ def non_negative(text):
     v = float(text)
     if not 0 <= v < np.inf:
         raise argparse.ArgumentTypeError(f"{text} is not a finite number, 0 or more")
+    return v
+
+
+def angle(text):
+    v = float(text)
+    if not -180 <= v <= 180:
+        raise argparse.ArgumentTypeError(f"{text} is not an angle from -180 to 180")
     return v
 
 
@@ -656,6 +668,15 @@ def build_parser():
         default=25.0,
         metavar="UT",
         help="horizontal field at the site in uT (default 25)",
+    )
+    d.add_argument(
+        "--declination-deg",
+        type=angle,
+        default=0.0,
+        metavar="DEG",
+        help="magnetic declination at the site, positive when compass north is "
+        "east of the log's north axis; subtract the angle the magnetometer is "
+        "turned clockwise on the vehicle, if any (default 0)",
     )
     d.add_argument(
         "--hard-iron-std-ut",
@@ -828,6 +849,13 @@ def build_parser():
         default=0.0,
         metavar="UT",
         help="forward hard-iron offset in uT (default 0)",
+    )
+    s.add_argument(
+        "--declination-deg",
+        type=angle,
+        default=0.0,
+        metavar="DEG",
+        help="angle of magnetic north east of the north axis (default 0)",
     )
     s.add_argument(
         "--wheel-scale-error",

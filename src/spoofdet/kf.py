@@ -168,14 +168,17 @@ def unicycle_predict(
     return x, F @ P @ F.T + Q
 
 
-def mag_heading(mag_ut):
+def mag_heading(mag_ut, declination_rad=0.0):
     """Heading psi in rad from horizontal magnetometer readings, (n, 2) in uT.
 
     Columns forward and left, as from spoofdet.sim.magnetometer: the field
-    points north, so a vehicle heading psi from east reads it at
-    [sin(psi), cos(psi)]. Declination and tilt are taken as zero.
+    points to magnetic north, `declination_rad` clockwise of the ENU north
+    axis, so a vehicle heading psi from east reads it at [sin(psi + decl),
+    cos(psi + decl)]. Tilt is taken as zero. Taking the declination off here
+    also suits mag_heading_model: it turns the hard-iron offset by the same
+    constant angle, and the filter's prior on that is the same in both axes.
     """
-    return np.arctan2(mag_ut[:, 0], mag_ut[:, 1])
+    return np.arctan2(mag_ut[:, 0], mag_ut[:, 1]) - declination_rad
 
 
 def mag_heading_model(psi_rad, offset_ut, field_ut):

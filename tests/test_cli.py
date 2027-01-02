@@ -515,6 +515,8 @@ def test_simulate_refuses_gnss_rate_that_does_not_divide_10_hz(tmp_path, capsys)
         ["detect", "--threshold", "-5"],
         ["detect", "--drift", "-0.1"],
         ["detect", "--hard-iron-hold-s", "inf"],
+        ["detect", "--declination-deg", "181"],
+        ["simulate", "--declination-deg", "nan"],
         ["simulate", "--gnss-hz", "0"],
     ],
 )
@@ -530,6 +532,16 @@ def test_zero_switches_off_the_optional_filter_states():
     args = build_parser().parse_args(["detect", "a.csv", *(f"{o}=0" for o in off)])
     assert args.wheel_scale_std == args.gyro_offset_std_dps == 0
     assert args.hard_iron_std_ut == 0
+
+
+def test_declination_alarms_a_clean_log_until_detect_is_told(tmp_path, capsys):
+    p = str(tmp_path / "log.csv")
+    site = ["--declination-deg", "-12"]
+    main(["simulate", p, "--seed", "1", "--hard-iron-ut", "2", *site])
+    assert main(["detect", p]) == 1
+    assert main(["detect", p, *site]) == 0
+    # the right size with the wrong sign is worse than nothing
+    assert main(["detect", p, "--declination-deg", "12"]) == 1
 
 
 def test_position_drift_sets_only_along_and_across():
